@@ -69,8 +69,8 @@ export function cursorPrompt(input: CursorTurnInput): string {
   const last = input.messages[input.messages.length - 1]
   const toolNames =
     input.mode === 'ask'
-      ? 'list_notes、search_notes、read_note'
-      : 'list_notes、search_notes、read_note、edit_note、create_note、rename_note、delete_notes、move_note、set_note_done、sync_repository'
+      ? 'list_notes、search_notes、read_note、web_search'
+      : 'list_notes、search_notes、read_note、web_search、edit_note、create_note、rename_note、delete_notes、move_note、set_note_done、sync_repository、run_terminal_command'
   const lines = [
     systemPrompt(input),
     '',

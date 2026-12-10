@@ -298,10 +298,12 @@ describe('renderContainerFromSource', () => {
     expect(activeTitle()).toBe('c')
   })
 
-  it('renders inline math inside a callout', () => {
-    const el = renderContainerFromSource('::: tip\n\n$1 < 2$\n\n:::')
-    expect(el.querySelector('.katex')).not.toBeNull()
-    expect(el.textContent ?? '').not.toContain('$1 < 2$')
+  it('renders both inline math delimiters inside a callout', () => {
+    const body = String.raw`$1 < 2$ 和 \(x^2\)`
+    const el = renderContainerFromSource(`::: tip\n\n${body}\n\n:::`)
+    expect(el.querySelectorAll('.katex')).toHaveLength(2)
+    expect(el.textContent).not.toContain('$1 < 2$')
+    expect(el.textContent).not.toContain('\\(x^2\\)')
   })
 
   it('resolves reference links from definitions outside the callout', () => {

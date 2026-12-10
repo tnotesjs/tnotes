@@ -5,6 +5,27 @@ export function sidebarNotes(items: SidebarItem[]): SidebarItem[] {
   return items.flatMap((item) => [...(item.link ? [item] : []), ...sidebarNotes(item.items ?? [])])
 }
 
+/**
+ * 上一篇 / 下一篇按左侧目录 TOC 展平后的笔记先后顺序决定：
+ * - 跳过没有 `link` 的分组标题，也跳过 `/` 首页项；
+ * - 第一篇没有上一篇，最后一篇没有下一篇，不循环。
+ */
+export function prevNextNotes(
+  items: SidebarItem[],
+  activeRoute: string
+): { prev: SidebarItem | null; next: SidebarItem | null } {
+  const candidates = sidebarNotes(items).filter(
+    (item) => item.link && normalizeRoute(item.link) !== '/'
+  )
+  const active = normalizeRoute(activeRoute)
+  const index = candidates.findIndex((item) => item.link && normalizeRoute(item.link) === active)
+  if (index < 0) return { prev: null, next: null }
+  return {
+    prev: index > 0 ? candidates[index - 1]! : null,
+    next: index + 1 < candidates.length ? candidates[index + 1]! : null
+  }
+}
+
 /** Keep original position keys, including ancestors, so filtering cannot change collapse ownership. */
 export function filterSidebarKeys(items: SidebarItem[], query: string): Set<string> | null {
   const term = query.trim().toLowerCase()

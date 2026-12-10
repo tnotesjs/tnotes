@@ -79,7 +79,6 @@
         />
         <ArticleTools
           v-if="showArticleTools"
-          :repo-url="noteRepoUrl"
           :desk-url="deskUrl"
           :desk-fallback="page.relativePath.startsWith('notes/') && !deskUrl"
           :source="page.source ?? ''"
@@ -89,7 +88,61 @@
           @toggle-fold="headingControls?.toggleAll()"
           @toggle-width="toggleArticleWidth"
         />
+        <h1 v-if="showArticleTools" class="tn-article-title">
+          <a
+            v-if="noteRepoUrl"
+            :href="noteRepoUrl"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="tn-article-title-link"
+            title="在 GitHub 中打开这篇笔记"
+          >
+            <span v-if="activeNoteIndex" class="tn-article-title-index"
+              >{{ activeNoteIndex }}. </span
+            ><span>{{ page.title }}</span>
+          </a>
+          <span v-else>
+            <span v-if="activeNoteIndex" class="tn-article-title-index"
+              >{{ activeNoteIndex }}. </span
+            ><span>{{ page.title }}</span>
+          </span>
+        </h1>
         <div class="tn-site-article" ref="article" v-html="pageHtml"></div>
+        <div v-if="showArticleTools && page.lastUpdated" class="tn-article-updated">
+          <span>最近更新：{{ page.lastUpdated }}</span>
+        </div>
+        <nav
+          v-if="showArticleTools && (pager.prev || pager.next)"
+          class="tn-article-pager"
+          aria-label="笔记翻页"
+        >
+          <div class="tn-article-pager-slot">
+            <a
+              v-if="pager.prev?.link"
+              class="tn-article-pager-link is-prev"
+              :href="navHref(pager.prev.link)"
+            >
+              <span class="tn-article-pager-desc">上一篇</span>
+              <span class="tn-article-pager-title">
+                <span v-if="pager.prev.index" class="tn-pager-index">{{ pager.prev.index }}. </span
+                >{{ pager.prev.text }}
+              </span>
+            </a>
+          </div>
+          <div class="tn-article-pager-slot">
+            <a
+              v-if="pager.next?.link"
+              class="tn-article-pager-link is-next"
+              :href="navHref(pager.next.link)"
+            >
+              <span class="tn-article-pager-desc">下一篇</span>
+              <span class="tn-article-pager-title">
+                <span v-if="pager.next.index" class="tn-pager-index">{{ pager.next.index }}. </span
+                >{{ pager.next.text }}
+              </span>
+            </a>
+          </div>
+        </nav>
         <Discussions v-if="page.noteId" :id="page.noteId" :key="page.noteId" />
       </main>
       <aside :inert="mobileOpen" v-if="outlineHeadings.length" class="tn-site-outline">
@@ -171,7 +224,7 @@ import site from 'virtual:tnotes-site'
 
 import { setupHeadingFolds } from './headingFolds'
 import { hydrateIslands } from './hydrateIslands'
-import { sidebarNotes, noteNumber, clampSidebarWidth } from './navigation'
+import { sidebarNotes, prevNextNotes, noteNumber, clampSidebarWidth } from './navigation'
 import { useModalFocus } from './useModalFocus'
 import { fetchNotePage, isPlainNoteClick, noteTarget, type NotePagePayload } from './noteNavigation'
 // The comments belong to *this* app, not to the article: the article is rendered
@@ -255,6 +308,9 @@ const activeRoute = computed(() => {
   const parsed = parseNoteSlug(slug)
   return parsed?.kind === 'index' ? canonicalNoteRoute(parsed.index) : routeState.value
 })
+
+const activeNoteIndex = computed(() => noteNumber(activeRoute.value))
+const pager = computed(() => prevNextNotes(site.sidebar, activeRoute.value))
 
 const outlineHeadings = computed<PageHeading[]>(() => page.value.headings)
 

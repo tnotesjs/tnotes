@@ -470,6 +470,7 @@ export async function buildSite(root = process.cwd()) {
       }
       const page = pages[index]!
       const compiled = compiler.compile(page.source, page.file, page.route, page.titleHint)
+      if (page.lastUpdated) compiled.data.lastUpdated = page.lastUpdated
       let rendered: { html: string; data: PageData }
       try {
         if (compiled.hasUserSfc) {

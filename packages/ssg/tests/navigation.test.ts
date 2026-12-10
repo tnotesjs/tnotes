@@ -4,6 +4,7 @@ import {
   collapsedByDefaultKeys,
   filterSidebarKeys,
   noteNumber,
+  prevNextNotes,
   sidebarGroupKeys,
   sidebarNotes
 } from '../src/client/navigation'
@@ -83,4 +84,23 @@ it('bounds persisted and keyboard-selected widths', () => {
   expect(clampSidebarWidth(100)).toBe(220)
   expect(clampSidebarWidth(900)).toBe(420)
   expect(clampSidebarWidth(NaN)).toBe(272)
+})
+
+describe('prevNextNotes', () => {
+  const withHome = [{ text: '首页', link: '/' }, ...items]
+
+  it('skips home and group headings and omits missing boundary sides', () => {
+    expect(prevNextNotes(withHome, '/notes/1')).toEqual({
+      prev: null,
+      next: { text: '整数反转', index: '0007', link: '/notes/7' }
+    })
+    expect(prevNextNotes(withHome, '/notes/7')).toEqual({
+      prev: { text: '两数之和', index: '0001', link: '/notes/1' },
+      next: { text: '长标题', index: '0070', link: '/notes/70' }
+    })
+    expect(prevNextNotes(withHome, '/notes/70')).toEqual({
+      prev: { text: '整数反转', index: '0007', link: '/notes/7' },
+      next: null
+    })
+  })
 })

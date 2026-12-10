@@ -65,6 +65,13 @@ export type {
   CreateKnowledgeBaseResult
 } from './create'
 export { isGitRepository, initGitRepository, readOriginRemoteUrl } from './git'
+export {
+  formatNoteCommitTime,
+  noteIndexFromGitPath,
+  readGitHeadOid,
+  scanNoteLastCommitTimes
+} from './gitLastUpdated'
+export type { ScanNoteLastCommitTimesOptions } from './gitLastUpdated'
 export { clearKbIcon, replaceKbIcon, listAssets, addAsset, gcAssets } from './assets'
 export {
   applyAssetPlan,

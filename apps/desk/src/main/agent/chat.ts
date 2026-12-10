@@ -122,6 +122,21 @@ export const READ_TOOLS = [
         required: ['note']
       }
     }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'web_search',
+      description: '联网搜索网页，返回标题、链接和摘要，用来查资料或核实最新信息。',
+      parameters: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: '搜索关键词' },
+          limit: { type: 'number', description: '返回条数，默认 5，最多 10' }
+        },
+        required: ['query']
+      }
+    }
   }
 ]
 
@@ -246,6 +261,23 @@ export const WRITE_TOOLS = [
         required: ['action']
       }
     }
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'run_terminal_command',
+      description:
+        '在 Desk 底部的交互式终端里执行一条 shell 命令并返回输出结果，用户可以在终端面板里实时看到命令和输出。不要用它直接新建/修改 .md 笔记，也不要用它执行 git pull / git push。',
+      parameters: {
+        type: 'object',
+        properties: {
+          kb: KB_PARAM,
+          command: { type: 'string', description: '要执行的 shell 命令' },
+          timeoutMs: { type: 'number', description: '超时毫秒数，默认 30000，最大 120000' }
+        },
+        required: ['command']
+      }
+    }
   }
 ]
 
@@ -300,8 +332,8 @@ export function systemPrompt(
     `模型名是「${input.model}」。用户问你是什么模型时，只按这个名字回答。`,
     `工作区里有多个知识库。工具都有可选参数 kb（知识库 id 或名称），省略时是「${kbName}」。读写其他知识库的笔记时必须写 kb。`,
     input.mode === 'ask'
-      ? '现在是只读模式：只能列目录、搜索和阅读，不要调用会新建、修改、删除、移动笔记或推拉仓库的工具。'
-      : `需要改笔记时调用工具。old_string 必须和原文完全一致且只出现一次。追加到末尾用 position:"end"，只传 new_string。${defaultNote}新建笔记可以一次带上 titles，也可以只传 count 先占位再 rename_note。重命名、删除、调整目录、完成状态、推拉仓库分别用 rename_note、delete_notes、move_note、set_note_done、sync_repository。这些都必须走知识库流程，不要自己新建或修改 .md，也不要在终端里 git push / git pull。没让你改时只回答。`,
+      ? '现在是只读模式：只能列目录、搜索（含联网搜索 web_search）和阅读，不要调用会新建、修改、删除、移动笔记、执行终端命令或推拉仓库的工具。'
+      : `需要改笔记时调用工具。old_string 必须和原文完全一致且只出现一次。追加到末尾用 position:"end"，只传 new_string。${defaultNote}新建笔记可以一次带上 titles，也可以只传 count 先占位再 rename_note。重命名、删除、调整目录、完成状态、推拉仓库分别用 rename_note、delete_notes、move_note、set_note_done、sync_repository。需要跑命令时用 run_terminal_command（会显示在 Desk 终端里），需要查网上资料时用 web_search。笔记读写和推拉必须走知识库流程，不要自己新建或修改 .md，也不要在终端里 git push / git pull。没让你改时只回答。`,
     '不要把整篇笔记贴回对话。改完用一两句话说明改了什么。',
     '',
     contextBlock(input)

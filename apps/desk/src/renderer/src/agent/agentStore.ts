@@ -94,13 +94,15 @@ const RUNNING: Record<string, string> = {
   list_notes: '列出目录…',
   search_notes: '搜索中…',
   read_note: '读取中…',
+  web_search: '联网搜索中…',
   edit_note: '修改中…',
   create_note: '新建中…',
   rename_note: '重命名中…',
   delete_notes: '删除中…',
   move_note: '调整目录…',
   set_note_done: '更新完成状态…',
-  sync_repository: '同步仓库…'
+  sync_repository: '同步仓库…',
+  run_terminal_command: '终端执行中…'
 }
 
 export const useAgentStore = defineStore('agent', () => {

@@ -18,16 +18,6 @@
     >
       <SiteIcon name="desk" />
     </button>
-    <a
-      v-if="repoUrl"
-      :href="repoUrl"
-      target="_blank"
-      rel="noopener noreferrer"
-      class="tn-article-tool"
-      title="在 GitHub 中打开这篇笔记"
-      aria-label="在 GitHub 中打开这篇笔记"
-      ><SiteIcon name="github"
-    /></a>
     <div class="tn-article-tools-end">
       <button
         type="button"
@@ -68,7 +58,6 @@ import { ref, onBeforeUnmount } from 'vue'
 import SiteIcon from './SiteIcon.vue'
 import { copyText } from '../clipboard'
 const props = defineProps<{
-  repoUrl: string
   source: string
   folded: boolean
   canFold: boolean

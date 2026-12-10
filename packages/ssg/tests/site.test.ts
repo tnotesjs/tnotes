@@ -132,9 +132,18 @@ describe('static site build', () => {
   it('renders one note toolbar outside the article and preserves original Markdown', () => {
     const html = fs.readFileSync(dist('notes/1.html'), 'utf8')
     expect(html.match(/class="tn-article-tools"/g)).toHaveLength(1)
+    expect(html).not.toContain('aria-label="在 GitHub 中打开这篇笔记"')
+    expect(html).toContain('class="tn-article-title"')
+    expect(html).toContain('class="tn-article-title-index"')
     expect(html).toContain(
       'https://github.com/tnotesjs/TNotes.fixture/blob/main/notes/0001.%20%E9%A6%96%E9%A1%B5%E7%AC%94%E8%AE%B0.md'
     )
+    expect(html).toContain('class="tn-article-pager"')
+    expect(html).not.toContain('tn-article-pager-link is-prev')
+    expect(html).toContain('tn-article-pager-link is-next')
+    const note2Html = fs.readFileSync(dist('notes/2.html'), 'utf8')
+    expect(note2Html).toContain('tn-article-pager-link is-prev')
+    expect(note2Html).not.toContain('tn-article-pager-link is-next')
     expect(html).toContain('aria-label="标准页宽"')
     expect(html).toContain('aria-label="复制笔记原文"')
     expect(html).toContain('aria-label="折叠所有标题"')
@@ -508,4 +517,57 @@ describe('dead links', () => {
       fs.rmSync(validRoot, { recursive: true, force: true })
     }
   })
+
+  it(
+    'renders git last-updated time above the prev/next pager for committed notes',
+    { timeout: 30_000 },
+    async () => {
+      const { execFileSync } = await import('node:child_process')
+      const gitRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'tnotes-ssg-updated-'))
+      try {
+        const git = (...args: string[]) =>
+          execFileSync('git', args, {
+            cwd: gitRoot,
+            env: {
+              ...process.env,
+              GIT_AUTHOR_NAME: 'Test',
+              GIT_AUTHOR_EMAIL: 'test@example.com',
+              GIT_COMMITTER_NAME: 'Test',
+              GIT_COMMITTER_EMAIL: 'test@example.com',
+              GIT_AUTHOR_DATE: '2026-12-11T08:05:00+08:00',
+              GIT_COMMITTER_DATE: '2026-12-11T08:05:00+08:00'
+            }
+          })
+        const w = (rel: string, content: string) => {
+          const file = path.join(gitRoot, rel)
+          fs.mkdirSync(path.dirname(file), { recursive: true })
+          fs.writeFileSync(file, content)
+        }
+        git('init')
+        w('TOC.md', '- [ ] 0001. 第一篇\n- [ ] 0002. 第二篇\n')
+        w('notes/0001. 第一篇.md', '# 第一篇\n\n正文一。\n')
+        w('notes/0002. 第二篇.md', '# 第二篇\n\n正文二。\n')
+        git('add', '.')
+        git('commit', '-m', 'init notes')
+
+        await buildSite(gitRoot)
+        const html = fs.readFileSync(path.join(gitRoot, '.tnotes/dist/notes/1.html'), 'utf8')
+        expect(html).toContain('class="tn-article-updated"')
+        expect(html).toMatch(/最近更新：\d{4}\.\d{2}\.\d{2} 周[日一二三四五六] \d{2}:\d{2}/)
+        expect(html.indexOf('class="tn-site-article"')).toBeLessThan(
+          html.indexOf('class="tn-article-updated"')
+        )
+        expect(html.indexOf('class="tn-article-updated"')).toBeLessThan(
+          html.indexOf('class="tn-article-pager"')
+        )
+        // Also carried inside serialized page data for SPA navigation.
+        const dataMatch = html.match(
+          /<script type="application\/json" id="tn-page-data">([^<]+)<\/script>/
+        )
+        expect(dataMatch?.[1]).toContain('"lastUpdated"')
+      } finally {
+        fs.rmSync(gitRoot, { recursive: true, force: true })
+      }
+    }
+  )
 })

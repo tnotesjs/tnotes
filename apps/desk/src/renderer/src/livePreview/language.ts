@@ -3,6 +3,7 @@ import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { tags } from '@lezer/highlight'
 
 import { deskCodeMirrorLanguages } from '../editor/markdown/codeMirrorLanguages'
+import { matchInlineMath } from '../editor/markdown/inlineMath'
 
 import type { Extension } from '@codemirror/state'
 import type { Input } from '@lezer/common'
@@ -254,9 +255,7 @@ const componentBlock: MarkdownConfig = {
   ]
 }
 
-const DOLLAR = 36
-
-/** `$$ … $$` 块级公式与 `$…$` 行内公式（规则与 remark-math 的常见用法一致）。 */
+/** `$$ … $$` / `\[ … \]` 块级公式与 `$…$` / `\(...\)` 行内公式。 */
 const math: MarkdownConfig = {
   defineNodes: [
     { name: 'BlockMath', block: true },
@@ -271,10 +270,17 @@ const math: MarkdownConfig = {
       parse(cx: BlockContext, line: Line): boolean {
         if (line.indent >= 4) return false
         const text = lineContent(line)
-        if (!text.startsWith('$$')) return false
+        let closeDelim: '$$' | '\\]'
+        if (text.startsWith('$$')) {
+          closeDelim = '$$'
+        } else if (text.startsWith('\\[')) {
+          closeDelim = '\\]'
+        } else {
+          return false
+        }
         const start = cx.lineStart + line.pos
         const rest = text.slice(2).trimEnd()
-        if (rest.endsWith('$$') && rest.length >= 2) {
+        if (rest.endsWith(closeDelim) && rest.length >= 2) {
           const end = cx.lineStart + line.pos + 2 + rest.length
           const children = [cx.elt('MathMark', start, start + 2)]
           if (end - 2 > start + 2) children.push(cx.elt('MathContent', start + 2, end - 2))
@@ -289,7 +295,7 @@ const math: MarkdownConfig = {
         const contentStart = end + 1
         while (cx.nextLine() && insideParent(cx, line)) {
           const current = lineContent(line).trimEnd()
-          if (current.endsWith('$$')) {
+          if (current.endsWith(closeDelim)) {
             closeFrom = cx.lineStart + line.pos + current.length - 2
             end = closeFrom + 2
             cx.nextLine()
@@ -313,30 +319,20 @@ const math: MarkdownConfig = {
       name: 'InlineMath',
       before: 'Escape',
       parse(cx: InlineContext, next: number, pos: number): number {
-        if (next !== DOLLAR || cx.char(pos + 1) === DOLLAR) return -1
-        const after = cx.char(pos + 1)
-        if (after === 32 || after === 9 || after === -1) return -1
-        for (let index = pos + 1; index < cx.end; index += 1) {
-          const char = cx.char(index)
-          if (char === 92) {
-            index += 1
-            continue
-          }
-          if (char !== DOLLAR) continue
-          const before = cx.char(index - 1)
-          const following = cx.char(index + 1)
-          if (before === 32 || before === 9) return -1
-          if (following >= 48 && following <= 57) return -1
-          if (index === pos + 1) return -1
-          return cx.addElement(
-            cx.elt('InlineMath', pos, index + 1, [
-              cx.elt('MathMark', pos, pos + 1),
-              cx.elt('MathContent', pos + 1, index),
-              cx.elt('MathMark', index, index + 1)
-            ])
-          )
-        }
-        return -1
+        if (next !== 36 && next !== 92) return -1
+        // Keep support for existing dollar formulas that span a Markdown soft break.
+        const match = matchInlineMath(cx.text, pos - cx.offset, cx.text.length, true)
+        if (!match) return -1
+        const openTo = cx.offset + match.openTo
+        const closeFrom = cx.offset + match.closeFrom
+        const to = cx.offset + match.to
+        return cx.addElement(
+          cx.elt('InlineMath', pos, to, [
+            cx.elt('MathMark', pos, openTo),
+            cx.elt('MathContent', openTo, closeFrom),
+            cx.elt('MathMark', closeFrom, to)
+          ])
+        )
       }
     }
   ]

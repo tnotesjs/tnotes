@@ -182,6 +182,7 @@ export class TerminalManager {
   private sessions = new Map<string, TerminalSession>()
   private listener: ((state: TerminalSessionDto) => void) | null = null
   private dataListener: ((event: TerminalDataEvent) => void) | null = null
+  private dataObservers = new Set<(event: TerminalDataEvent) => void>()
   /** 会话被移除（用户关闭 / 容量回收）时通知渲染端，避免界面留下已经不存在的标签 */
   private removedListener: ((sessionId: string) => void) | null = null
   private disposed = false
@@ -217,6 +218,14 @@ export class TerminalManager {
     this.dataListener = listener
     return () => {
       if (this.dataListener === listener) this.dataListener = null
+    }
+  }
+
+  /** 允许额外观察者（如内置 Agent 终端工具）在不干扰渲染端主通道的情况下监听输出。 */
+  observeData(listener: (event: TerminalDataEvent) => void): () => void {
+    this.dataObservers.add(listener)
+    return () => {
+      this.dataObservers.delete(listener)
     }
   }
 
@@ -620,6 +629,15 @@ export class TerminalManager {
       deskLog('terminal:data-failed', event.sessionId, {
         message: error instanceof Error ? error.message : String(error)
       })
+    }
+    for (const observer of this.dataObservers) {
+      try {
+        observer(event)
+      } catch (error) {
+        deskLog('terminal:observer-failed', event.sessionId, {
+          message: error instanceof Error ? error.message : String(error)
+        })
+      }
     }
   }
 

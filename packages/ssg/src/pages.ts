@@ -8,7 +8,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
-import { scanKnowledgeBase } from '@tnotesjs/kb'
+import { formatNoteCommitTime, scanKnowledgeBase, scanNoteLastCommitTimes } from '@tnotesjs/kb'
 
 import type { KbSnapshot, TocNode } from '@tnotesjs/kb'
 import { canonicalNoteRoute } from './noteRoute'
@@ -22,6 +22,8 @@ export interface SourcePage {
   titleHint: string
   /** Note index ("0001") for notes; empty for synthesized pages. */
   noteIndex: string
+  /** Formatted last git commit time (`yyyy.MM.dd EEE HH:mm`) for notes. */
+  lastUpdated?: string
 }
 
 export interface CollectedSite {
@@ -84,19 +86,24 @@ function toSidebarItems(
 }
 
 export async function collectSite(config: ResolvedSsgConfig): Promise<CollectedSite> {
-  const snapshot = await scanKnowledgeBase(config.root)
+  const [snapshot, commitTimes] = await Promise.all([
+    scanKnowledgeBase(config.root),
+    scanNoteLastCommitTimes(config.root)
+  ])
   const noteByIndex = new Map(
     snapshot.notes.map((note) => [note.index, { title: note.title, fileName: note.fileName }])
   )
 
   const pages: SourcePage[] = []
   for (const note of snapshot.notes) {
+    const commitSec = commitTimes.get(note.index)
     pages.push({
       file: path.join(config.root, note.relPath),
       route: noteRoute(note.index),
       source: fs.readFileSync(path.join(config.root, note.relPath), 'utf8'),
       titleHint: note.title,
-      noteIndex: note.index
+      noteIndex: note.index,
+      ...(commitSec !== undefined ? { lastUpdated: formatNoteCommitTime(commitSec) } : {})
     })
   }
 

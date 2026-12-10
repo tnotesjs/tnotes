@@ -108,6 +108,7 @@ export function slimPageData(data: PageData): PageData {
     // The copy button needs the note itself; the rendered HTML cannot stand in
     // for it.
     source: data.source,
+    ...(data.lastUpdated ? { lastUpdated: data.lastUpdated } : {}),
     headings: data.headings,
     text: '',
     frontmatter: {}

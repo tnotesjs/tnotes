@@ -1329,8 +1329,10 @@ function build(state: EditorState): LivePreviewState {
         case 'InlineMath': {
           if (touches(from, to)) return false
           const content = node.getChild('MathContent')
-          const source = content ? doc.sliceString(content.from, content.to) : ''
-          ranges.push(Decoration.replace({ widget: new MathWidget(source, false) }).range(from, to))
+          if (!content) return false
+          const source = doc.sliceString(content.from, content.to)
+          const widget = new MathWidget(source, false, content.from - from)
+          ranges.push(Decoration.replace({ widget }).range(from, to))
           return false
         }
         case 'BlockMath': {

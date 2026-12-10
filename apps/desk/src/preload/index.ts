@@ -368,6 +368,8 @@ const api: DeskApi = {
       invoke<string>(IPC_CHANNELS.noteCopyPath, { knowledgeBaseId, noteUuid }),
     revealInFileManager: (knowledgeBaseId, noteUuid) =>
       invoke<void>(IPC_CHANNELS.noteRevealInFileManager, { knowledgeBaseId, noteUuid }),
+    lastCommitTime: (knowledgeBaseId, noteIndex) =>
+      invoke<number | null>(IPC_CHANNELS.noteLastCommitTime, { knowledgeBaseId, noteIndex }),
     onExternalChanged: (callback) => {
       const listener = (
         _event: Electron.IpcRendererEvent,

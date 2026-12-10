@@ -174,8 +174,13 @@ function consumeHtml(source: string, from: number): number | null {
   return close + 1
 }
 
-/** 行内公式：`$…$`（`$$…$$` 也认） */
+/** 行内公式：`$…$`（`$$…$$` 也认）以及 `\(...\)` */
 function consumeInlineMath(source: string, from: number): number | null {
+  if (source.startsWith('\\(', from)) {
+    const close = source.indexOf('\\)', from + 2)
+    if (close < 0 || source.slice(from + 2, close).includes('\n')) return null
+    return close + 2
+  }
   if (source[from] !== '$') return null
   const width = source.startsWith('$$', from) ? 2 : 1
   const close = source.indexOf(width === 2 ? '$$' : '$', from + width)

@@ -86,9 +86,27 @@ describe('tnotesMarkdown', () => {
   })
 
   it('parses block and inline math', () => {
-    const doc = '$$\na^2+b^2\n$$\n\n价格 $5 和 $x^2$ 公式\n'
+    const doc = '$$\na^2+b^2\n$$\n\n' + String.raw`价格 $5，公式 $x^2$ 和 \(\frac{a}{b}\)`
     expect(topLevel(doc)[0].name).toBe('BlockMath')
-    expect(names(doc, 'InlineMath')).toEqual(['$x^2$'])
+    expect(names(doc, 'InlineMath')).toEqual(['$x^2$', String.raw`\(\frac{a}{b}\)`])
+    expect(names(doc, 'MathMark')).toEqual(['$$', '$$', '$', '$', '\\(', '\\)'])
+    expect(names(doc, 'MathContent').slice(1)).toEqual(['x^2', String.raw`\frac{a}{b}`])
+  })
+
+  it('does not parse currency, escaped delimiters, inline code, or fenced code as math', () => {
+    const doc = [
+      String.raw`价格 $5—$10，转义 \$x\$、\\(x\\)，行内代码 ` + '`$x$ \\(x\\)`',
+      '',
+      '```text',
+      String.raw`$x$ \(x\)`,
+      '```',
+      '',
+      String.raw`没闭合的 \(x 后仍然有 \(\text{a}\)`
+    ].join('\n')
+    expect(names(doc, 'InlineMath')).toEqual([String.raw`\(\text{a}\)`])
+    expect(names(doc, 'InlineCode')).toEqual(['`$x$ \\(x\\)`'])
+    expect(names(doc, 'CodeText')).toEqual([String.raw`$x$ \(x\)`])
+    expect(names('正文 $$x^2$$ 和 $$x$', 'InlineMath')).toEqual([])
   })
 
   it('keeps the formula of a single-line block math', () => {
@@ -97,6 +115,15 @@ describe('tnotesMarkdown', () => {
     expect(names(doc, 'MathContent').map((text) => text.trim())).toEqual([
       '\\frac{a}{b} \\geq c',
       '\\frac{a}{b} \\geq c'
+    ])
+  })
+
+  it('parses single-line and multiline \\[ ... \\] block math', () => {
+    const doc = '\\[\\frac{a}{b} \\geq c\\]\n\n\\[\n\\sum_{i=1}^{n} i\n\\]\n'
+    expect(topLevel(doc).map((node) => node.name)).toEqual(['BlockMath', 'BlockMath'])
+    expect(names(doc, 'MathContent').map((text) => text.trim())).toEqual([
+      '\\frac{a}{b} \\geq c',
+      '\\sum_{i=1}^{n} i'
     ])
   })
 

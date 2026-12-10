@@ -17,7 +17,11 @@ import { runAgentChat } from '../agent/chat'
 import { listCursorModels, loginCursor, runCursorTurn } from '../agent/cursorRunner'
 import { listOpenAiModels } from '../agent/models'
 import { withImages } from '../agent/messages'
+import { runAgentTerminalCommand } from '../agent/terminalTool'
+import { runAgentWebSearch } from '../agent/webSearch'
 import { deskLog } from '../log'
+import { terminalManager } from '../terminalManager'
+import { workspaceManager } from '../workspaceManager'
 import {
   clearAgentKey,
   encryptionAvailable,
@@ -58,6 +62,26 @@ function keyStatus(): AgentKeyStatus {
     loadSettings().agent.providers.map((provider) => [provider.id, Boolean(keys[provider.id])])
   )
   return { providers, encryptionAvailable: encryptionAvailable() }
+}
+
+function resolveAgentKb(
+  rawKb: unknown,
+  defaultKnowledgeBaseId: string
+): {
+  id: string
+  name: string
+  rootPath: string
+} {
+  const query = typeof rawKb === 'string' ? rawKb.trim() : ''
+  const overview = workspaceManager.getOverview()
+  const matched = query
+    ? overview.knowledgeBases.find(
+        (kb) => kb.id === query || kb.name === query || kb.displayName === query
+      )
+    : overview.knowledgeBases.find((kb) => kb.id === defaultKnowledgeBaseId)
+  const targetId = matched?.id ?? (query || defaultKnowledgeBaseId)
+  const location = workspaceManager.getLocation(targetId)
+  return { id: targetId, name: location.name, rootPath: location.rootPath }
 }
 
 function send(window: BrowserWindow, channel: string, payload: unknown): void {
@@ -325,7 +349,32 @@ export function registerAgent(getWindow: GetWindow): void {
         signal: controller.signal,
         executeTool: async (call: { id: string; name: string; args: Record<string, unknown> }) => {
           emit({ type: 'tool-start', turnId, id: call.id, name: call.name, args: call.args })
-          const result = await requestTool(window, turnId, call, controller.signal)
+          let result: { ok: boolean; summary: string; detail: string }
+          if (call.name === 'web_search') {
+            result = await runAgentWebSearch(call.args, controller.signal)
+          } else if (call.name === 'run_terminal_command') {
+            try {
+              const kb = resolveAgentKb(call.args.kb, request.knowledgeBaseId)
+              result = await runAgentTerminalCommand({
+                command: String(call.args.command ?? ''),
+                knowledgeBaseId: kb.id,
+                knowledgeBaseName: kb.name,
+                cwd: kb.rootPath,
+                timeoutMs:
+                  typeof call.args.timeoutMs === 'number' ? call.args.timeoutMs : undefined,
+                signal: controller.signal,
+                manager: terminalManager
+              })
+            } catch (error) {
+              result = {
+                ok: false,
+                summary: error instanceof Error ? error.message : '终端命令执行失败',
+                detail: ''
+              }
+            }
+          } else {
+            result = await requestTool(window, turnId, call, controller.signal)
+          }
           emit({ type: 'tool-end', turnId, id: call.id, ok: result.ok, summary: result.summary })
           return result
         },

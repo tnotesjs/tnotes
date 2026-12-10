@@ -14,6 +14,7 @@ import MarkdownIt from 'markdown-it'
 import linkAttributes from 'markdown-it-link-attributes'
 import taskLists from 'markdown-it-task-lists'
 
+import { installMarkdownMath } from '../agent/agentMarkdown'
 import {
   decodeHistoryPath,
   resolveHistoryResource,
@@ -86,6 +87,7 @@ function getMarkdownIt(): InstanceType<typeof MarkdownIt> {
   const instance = new MarkdownIt({ html: true, linkify: true, breaks: false })
   instance.use(taskLists)
   instance.use(linkAttributes, { attrs: { target: '_self', rel: 'noopener' } })
+  installMarkdownMath(instance)
   markdownIt = instance
   return instance
 }

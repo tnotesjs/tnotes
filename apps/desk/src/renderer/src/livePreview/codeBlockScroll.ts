@@ -1,6 +1,14 @@
-import { EditorView, ViewPlugin, WidgetType, type ViewUpdate } from '@codemirror/view'
+import { EditorSelection } from '@codemirror/state'
+import {
+  EditorView,
+  ViewPlugin,
+  WidgetType,
+  type KeyBinding,
+  type ViewUpdate
+} from '@codemirror/view'
 
-import { codeLineGutterWidth } from './codeLines'
+import { codeLineTextViewport } from './codeLines'
+import { glyphSelectionLayer } from './selectionLayer'
 
 let nextScrollUid = 0
 
@@ -76,11 +84,16 @@ export function syncCodeBlockScroll(
   id: string,
   scrollLeft: number,
   source: EventTarget | null
-): void {
+): boolean {
+  let changed = false
   const selector = `[data-code-scroll="${CSS.escape(id)}"]`
   for (const node of root.querySelectorAll<HTMLElement>(selector)) {
-    if (node !== source && node.scrollLeft !== scrollLeft) node.scrollLeft = scrollLeft
+    const previous = node.scrollLeft
+    if (node === source || previous === scrollLeft) continue
+    node.scrollLeft = scrollLeft
+    if (node.scrollLeft !== previous) changed = true
   }
+  return changed
 }
 
 /** 同一块里每一行的占位都撑到最长一行的宽度；按滚动条所在的编辑器限定，分屏的同一篇笔记互不影响。 */
@@ -117,6 +130,7 @@ export function layoutCodeBlockScroll(root: ParentNode): void {
 export const codeBlockScrollSync = ViewPlugin.fromClass(
   class {
     private syncing = false
+    private readonly cursorSyncKey = {}
 
     private readonly onScroll = (event: Event): void => {
       if (this.syncing) return
@@ -195,20 +209,112 @@ export const codeBlockScrollSync = ViewPlugin.fromClass(
             }
           }
           if (value.scroll) this.apply(value.scroll.id, value.scroll.left, null)
+          this.scheduleCursorSync()
+        }
+      })
+    }
+
+    private scheduleCursorSync(): void {
+      this.view.requestMeasure({
+        key: this.cursorSyncKey,
+        read: (measureView) => readCodeBlockCursor(measureView),
+        write: (state, measureView) => {
+          const cursor = measureView.scrollDOM.querySelector<HTMLElement>(
+            '.cm-cursorLayer .cm-cursor-primary'
+          )
+          if (!cursor) return
+          if (!state) {
+            if (cursor.style.visibility) cursor.style.visibility = ''
+            return
+          }
+          if (state.hidden) {
+            cursor.style.visibility = 'hidden'
+            return
+          }
+          if (cursor.style.visibility) cursor.style.visibility = ''
+          cursor.style.left = `${state.left}px`
         }
       })
     }
 
     private apply(id: string, scrollLeft: number, source: EventTarget | null): void {
+      let changed: boolean
       this.syncing = true
       try {
-        syncCodeBlockScroll(this.view.dom, id, scrollLeft, source)
+        changed = syncCodeBlockScroll(this.view.dom, id, scrollLeft, source)
       } finally {
         this.syncing = false
+      }
+      // Measure actual offsets after sync, including wheel and cursor reveal writes.
+      if (source || changed) {
+        this.view.plugin(glyphSelectionLayer)?.refreshAfterCodeScroll()
+        this.scheduleCursorSync()
       }
     }
   }
 )
+
+function moveCodeLineBoundary(view: EditorView, forward: boolean, extend: boolean): boolean {
+  const { main } = view.state.selection
+  let dom: { node: Node; offset: number }
+  try {
+    dom = view.domAtPos(main.head)
+  } catch {
+    return false
+  }
+  const node = dom.node instanceof HTMLElement ? dom.node : dom.node.parentElement
+  const lineEl = node?.closest<HTMLElement>('.cm-line[data-code-scroll]')
+  if (!lineEl || !view.contentDOM.contains(lineEl)) return false
+  const line = view.state.doc.lineAt(main.head)
+  const target = forward ? line.to : line.from
+  const nextRange = extend
+    ? EditorSelection.range(main.anchor, target)
+    : EditorSelection.cursor(target, forward ? -1 : 1)
+  view.dispatch({
+    selection: EditorSelection.create([nextRange]),
+    userEvent: extend ? 'select' : 'select.pointer'
+  })
+  return true
+}
+
+/**
+ * 不换行代码块内的行首/行尾快捷键：直接跳到逻辑行首/行尾，
+ * 避免 CodeMirror 的视觉行边界在横向滚动容器里只移动一小段。
+ */
+export const codeBlockLineBoundaryKeymap: readonly KeyBinding[] = [
+  { key: 'Mod-ArrowLeft', run: (view) => moveCodeLineBoundary(view, false, false) },
+  { key: 'Mod-ArrowRight', run: (view) => moveCodeLineBoundary(view, true, false) },
+  { key: 'Shift-Mod-ArrowLeft', run: (view) => moveCodeLineBoundary(view, false, true) },
+  { key: 'Shift-Mod-ArrowRight', run: (view) => moveCodeLineBoundary(view, true, true) },
+  { key: 'Home', run: (view) => moveCodeLineBoundary(view, false, false) },
+  { key: 'End', run: (view) => moveCodeLineBoundary(view, true, false) },
+  { key: 'Shift-Home', run: (view) => moveCodeLineBoundary(view, false, true) },
+  { key: 'Shift-End', run: (view) => moveCodeLineBoundary(view, true, true) }
+]
+
+function readCodeBlockCursor(view: EditorView): { hidden: boolean; left: number } | null {
+  const { main } = view.state.selection
+  let dom: { node: Node; offset: number }
+  try {
+    dom = view.domAtPos(main.head)
+  } catch {
+    return null
+  }
+  const node = dom.node instanceof HTMLElement ? dom.node : dom.node.parentElement
+  const line = node?.closest<HTMLElement>('.cm-line[data-code-scroll]')
+  if (!line || !view.contentDOM.contains(line)) return null
+  const coords = view.coordsAtPos(main.head, main.assoc || 1)
+  if (!coords) return null
+  const { scrollDOM, scaleX, scaleY } = view
+  const clip = codeLineTextViewport(line, scaleX, scaleY)
+  if (clip.right - clip.left < 4) return null
+  if (coords.left < clip.left - 1 * scaleX || coords.left > clip.right + 1 * scaleX) {
+    return { hidden: true, left: 0 }
+  }
+  const scrollRect = scrollDOM.getBoundingClientRect()
+  const baseLeft = scrollRect.left - scrollDOM.scrollLeft * scaleX
+  return { hidden: false, left: (coords.left - baseLeft) / scaleX }
+}
 
 /** 在测量阶段读光标位置。更新过程中读布局会让编辑器直接报错。 */
 function readCursorScroll(view: EditorView): { id: string; left: number } | null {
@@ -218,15 +324,19 @@ function readCursorScroll(view: EditorView): { id: string; left: number } | null
   const line = node?.closest<HTMLElement>('.cm-line[data-code-scroll]')
   const id = line?.dataset.codeScroll
   if (!line || !id) return null
+  const docLine = view.state.doc.lineAt(head)
+  if (head === docLine.from && line.scrollLeft > 0) {
+    return { id, left: 0 }
+  }
   const coords = view.coordsAtPos(head)
   if (!coords) return null
-  const box = line.getBoundingClientRect()
-  if (box.width < 8 || (coords.left === 0 && coords.right === 0 && coords.top === 0)) return null
-  const leftEdge = box.left + codeLineGutterWidth(line)
-  const rightEdge = box.right - 12
+  const { scaleX, scaleY } = view
+  const { left, right } = codeLineTextViewport(line, scaleX, scaleY)
+  if (right - left < 8 || (coords.left === 0 && coords.right === 0 && coords.top === 0)) return null
+  const rightEdge = right - 12 * scaleX
   let next = line.scrollLeft
-  if (coords.left > rightEdge) next += coords.left - rightEdge + 16
-  else if (coords.right < leftEdge) next -= leftEdge - coords.right + 16
+  if (coords.left > rightEdge) next += (coords.left - rightEdge) / scaleX + 16
+  else if (coords.right < left) next -= (left - coords.right) / scaleX + 16
   else return null
   return { id, left: Math.max(0, next) }
 }

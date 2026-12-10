@@ -5,6 +5,7 @@ import { clipboard, dialog, nativeImage, net, shell } from 'electron'
 import { z } from 'zod'
 
 import { gitManager } from '../gitManager'
+import { getNoteLastCommitTime } from '../history/lastCommitCache'
 import { loadSettings } from '../settings'
 import { downloadRemoteImage, loadImageBytes } from '../workspace/imageTransfer'
 import { commitDeleteScope } from '../workspace/deleteScope'
@@ -278,5 +279,18 @@ export function registerNotes(getWindow: GetWindow): void {
   )
   handle(IPC_CHANNELS.tocDelete, getWindow, tocDeleteSchema, (input) =>
     workspaceManager.deleteToc(input as TocDeleteRequest)
+  )
+
+  handle(
+    IPC_CHANNELS.noteLastCommitTime,
+    getWindow,
+    z.object({
+      knowledgeBaseId: z.string().min(1),
+      noteIndex: z.string().regex(/^\d{4}$/)
+    }),
+    async ({ knowledgeBaseId, noteIndex }) => {
+      const { rootPath } = workspaceManager.getHandle(knowledgeBaseId)
+      return await getNoteLastCommitTime(rootPath, noteIndex)
+    }
   )
 }

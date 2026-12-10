@@ -32,6 +32,7 @@ const copyLabel = computed(() =>
 const TOOL_ICONS: Record<string, string> = {
   list_notes: 'list',
   search_notes: 'search',
+  web_search: 'search',
   read_note: 'file',
   edit_note: 'pencil',
   create_note: 'filePlus'

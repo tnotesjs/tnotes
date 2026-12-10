@@ -11,10 +11,11 @@ function render(text: string): string {
 
 describe('agent markdown math', () => {
   it('renders inline math and leaves currency dollars alone', () => {
-    const html = render('把 $O(n)$ 的那步挪到另一个操作上。价格 $5 和 $x^2$ 公式')
-    expect(html).toContain('class="katex"')
+    const html = render(String.raw`时间 $O(n)$，空间 \(O(n)\)。价格 $5 和 $x^2$ 公式`)
+    expect(html.match(/class="katex"/g)).toHaveLength(3)
     expect(html).toContain('style="')
     expect(html).not.toContain('$O(n)$')
+    expect(html).not.toContain(String.raw`\(O(n)\)`)
     expect(html).not.toContain('$x^2$')
     expect(html).toContain('$5')
   })
@@ -49,6 +50,30 @@ describe('agent markdown math', () => {
     expect(render('不是 $x$2 公式')).not.toContain('class="katex"')
   })
 
+  it('leaves escaped and unclosed delimiters as Markdown text and never renders code spans', () => {
+    const code = String.raw`$x$ \(y\)`
+    const source = [
+      String.raw`价格 $5—$10，转义 \$x\$、\\(x\\)。`,
+      '',
+      `行内 \`${code}\``,
+      '',
+      '```text',
+      code,
+      '```',
+      '',
+      String.raw`流式 \(x 还没写完`,
+      '',
+      String.raw`正文 $$x^2$$ 和 $$x$`
+    ].join('\n')
+    const html = render(source)
+    expect(html).not.toContain('class="katex"')
+    expect(html).toContain('价格 $5—$10')
+    expect(html).toContain(String.raw`转义 $x$、\(x\)`)
+    expect(html).toContain(`<code>${code}</code>`)
+    expect(html).toContain(`language-text">${code}`)
+    expect(html).toContain('还没写完')
+  })
+
   it('renders underscores inside math instead of emphasis', () => {
     const html = render('公式 $a_b$ 结束')
     expect(html).toContain('class="katex"')
@@ -59,7 +84,7 @@ describe('agent markdown math', () => {
     const source = [
       '| | s.1 递归 | s.2 迭代（栈） |',
       '|---|---|---|',
-      '| 时间 | $O(n)$ | $O(n)$ |',
+      String.raw`| 时间 | $O(n)$ | \(O(n)\) |`,
       '| 空间 | $O(h)$，调用栈 | $O(h)$，显式栈 |'
     ].join('\n')
     const raw = markdown.render(source)
@@ -68,9 +93,16 @@ describe('agent markdown math', () => {
     expect(raw).toContain('<tbody>')
     expect(raw).not.toContain('|---|')
     const html = render(source)
-    expect(html).toContain('class="katex"')
+    expect(html.match(/class="katex"/g)).toHaveLength(4)
     expect(html).toContain('style="')
     expect(html).not.toContain('$O(n)$')
     expect(html).toContain('s.1 递归')
+  })
+
+  it('renders \\[ ... \\] block math in both single-line and multiline forms', () => {
+    const html = renderAgentMarkdown(markdown, '\\[E = mc^2\\]\n\n\\[\n\\sum_{i=1}^{n} i\n\\]\n')
+    expect(html).toContain('katex-display')
+    expect(html).not.toContain('\\[')
+    expect(html).not.toContain('\\]')
   })
 })

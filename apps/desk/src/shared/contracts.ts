@@ -68,6 +68,7 @@ export const IPC_CHANNELS = {
   noteUpdateConfig: 'note:update-config',
   noteCopyPath: 'note:copy-path',
   noteRevealInFileManager: 'note:reveal-in-file-manager',
+  noteLastCommitTime: 'note:last-commit-time',
   attachmentWriteLocal: 'attachment:write-local',
   attachmentUploadImage: 'attachment:upload-image',
   attachmentPullRemote: 'attachment:pull-remote',
@@ -2715,6 +2716,7 @@ export interface DeskApi {
     updateConfig(request: NoteUpdateConfigRequest): Promise<DeskResult<NoteMutationDto>>
     copyPath(knowledgeBaseId: string, noteUuid: string): Promise<DeskResult<string>>
     revealInFileManager(knowledgeBaseId: string, noteUuid: string): Promise<DeskResult<void>>
+    lastCommitTime(knowledgeBaseId: string, noteIndex: string): Promise<DeskResult<number | null>>
     onExternalChanged(callback: (event: ExternalNoteChangeEvent) => void): () => void
   }
   attachments: {

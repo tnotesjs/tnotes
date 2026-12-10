@@ -41,6 +41,11 @@ export interface PageData {
    * toolbar that decides whether a page is a note.
    */
   source?: string
+  /**
+   * Formatted last git commit timestamp (`yyyy.MM.dd EEE HH:mm`) for note pages,
+   * computed once per site build via a single-pass `git log` scan.
+   */
+  lastUpdated?: string
 }
 
 export interface MarkdownConfig {

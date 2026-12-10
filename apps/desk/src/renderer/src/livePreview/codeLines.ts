@@ -90,6 +90,23 @@ export function codeLineGutterWidth(line: HTMLElement): number {
   return Number.isFinite(width) ? width : 0
 }
 
+/** Visible area of a nowrap code line, excluding its pinned line numbers. */
+export function codeLineTextViewport(
+  line: HTMLElement,
+  scaleX: number,
+  scaleY: number
+): { left: number; right: number; top: number; bottom: number } {
+  const box = line.getBoundingClientRect()
+  const left = box.left + line.clientLeft * scaleX
+  const top = box.top + line.clientTop * scaleY
+  return {
+    left: left + codeLineGutterWidth(line) * scaleX,
+    right: Math.min(box.right, left + line.clientWidth * scaleX),
+    top,
+    bottom: Math.min(box.bottom, top + line.clientHeight * scaleY)
+  }
+}
+
 function fenceInfoChange(
   line: { from: number; to: number; text: string },
   next: string

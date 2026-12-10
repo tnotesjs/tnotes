@@ -433,13 +433,18 @@ function renderMath(source: string, displayMode: boolean): string {
 export class MathWidget extends WidgetType {
   constructor(
     private readonly source: string,
-    private readonly displayMode: boolean
+    private readonly displayMode: boolean,
+    private readonly openerWidth = displayMode ? 2 : 1
   ) {
     super()
   }
 
   eq(other: MathWidget): boolean {
-    return other.source === this.source && other.displayMode === this.displayMode
+    return (
+      other.source === this.source &&
+      other.displayMode === this.displayMode &&
+      other.openerWidth === this.openerWidth
+    )
   }
 
   toDOM(view: EditorView): HTMLElement {
@@ -451,7 +456,7 @@ export class MathWidget extends WidgetType {
     host.addEventListener('mousedown', (event) => {
       event.preventDefault()
       const pos = widgetPos(view, host)
-      if (pos != null) revealAt(view, pos + (this.displayMode ? 2 : 1))
+      if (pos != null) revealAt(view, pos + this.openerWidth)
     })
     return host
   }

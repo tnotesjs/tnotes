@@ -45,6 +45,7 @@ import { resolveMarkdownImageUrl } from '../markdown/markdownAssetUrl'
 import { renumberHeadings, stripHeadingNumbers } from '../editor/markdown/headingNumbering'
 import { useEditorStore } from '../stores/editor'
 import { useWorkspaceStore } from '../stores/workspace'
+import { codeBlockLineBoundaryKeymap } from './codeBlockScroll'
 import {
   arrowDownIntoBlock,
   arrowLeftToVisible,
@@ -474,6 +475,7 @@ function createState(doc: string): EditorState {
         { key: 'Mod-f', run: (v) => openFind(v) },
         { key: 'Mod-Alt-f', run: (v) => openFind(v, true) },
         { win: 'Ctrl-h', linux: 'Ctrl-h', run: (v) => openFind(v, true) },
+        ...codeBlockLineBoundaryKeymap,
         ...searchKeymap,
         ...historyKeymap,
         ...foldKeymap,

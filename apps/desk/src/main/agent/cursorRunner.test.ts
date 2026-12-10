@@ -119,13 +119,15 @@ describe('runCursorTurn', () => {
       'list_notes',
       'search_notes',
       'read_note',
+      'web_search',
       'edit_note',
       'create_note',
       'rename_note',
       'delete_notes',
       'move_note',
       'set_note_done',
-      'sync_repository'
+      'sync_repository',
+      'run_terminal_command'
     ])
     expect(turn.executeTool).toHaveBeenCalledWith({
       id: 'call-1',
@@ -145,7 +147,8 @@ describe('runCursorTurn', () => {
     expect(Object.keys(fake.created[0].local?.customTools ?? {})).toEqual([
       'list_notes',
       'search_notes',
-      'read_note'
+      'read_note',
+      'web_search'
     ])
   })
 

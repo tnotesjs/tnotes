@@ -40,6 +40,7 @@ import { insertableImageMarkdown } from './noteAssets'
 import { pastedImageMarkdown } from '../editor/markdown/pasteImageWidth'
 import { insertExcalidrawCanvas } from '../editor/excalidraw/insertCanvas'
 import { HEADING_NUMBER_DEFAULT_MAX_DEPTH } from '../../../shared/headingNumbering'
+import { formatNoteCommitTime } from '../../../shared/noteCommitTime'
 
 import type { NoteEditorTab, NoteViewMode } from '../../../shared/contracts'
 import type { HeadingFoldCommand } from '../livePreview/headingFold'
@@ -89,6 +90,48 @@ const showNoteTitle = computed(() => workspace.settings?.showNoteTitle !== false
 const key = computed(() => `${props.tab.knowledgeBaseId}:${props.tab.noteUuid}`)
 const session = computed(() =>
   workspace.getDocumentSession(props.tab.knowledgeBaseId, props.tab.noteUuid)
+)
+
+const noteCharCount = computed(() => session.value?.content.length ?? 0)
+const lastCommitAt = ref<number | null | undefined>(undefined)
+const lastCommitText = computed(() => {
+  if (lastCommitAt.value === undefined) return '—'
+  if (lastCommitAt.value === null) return '未提交'
+  return formatNoteCommitTime(lastCommitAt.value)
+})
+let lastCommitSeq = 0
+
+async function refreshLastCommitTime(knowledgeBaseId: string, noteIndex: string): Promise<void> {
+  const fetcher = window.desk?.notes?.lastCommitTime
+  if (!fetcher) {
+    lastCommitAt.value = null
+    return
+  }
+  const seq = ++lastCommitSeq
+  try {
+    const res = await fetcher(knowledgeBaseId, noteIndex)
+    if (seq !== lastCommitSeq) return
+    lastCommitAt.value = res.ok ? res.value : null
+  } catch {
+    if (seq === lastCommitSeq) lastCommitAt.value = null
+  }
+}
+
+watch(
+  () =>
+    [
+      props.tab.knowledgeBaseId,
+      session.value?.document.index ?? '',
+      workspace.gitStates[props.tab.knowledgeBaseId]
+    ] as const,
+  ([kbId, noteIndex]) => {
+    if (!kbId || !noteIndex) {
+      lastCommitAt.value = undefined
+      return
+    }
+    void refreshLastCommitTime(kbId, noteIndex)
+  },
+  { immediate: true }
 )
 
 /**
@@ -838,6 +881,14 @@ function openLink(url: string): void {
         />
       </aside>
     </div>
+    <footer class="note-status-bar" data-testid="note-status-bar">
+      <span class="note-status-item" data-testid="note-status-chars"
+        >{{ noteCharCount.toLocaleString() }} 字符</span
+      >
+      <span class="note-status-item" data-testid="note-status-commit"
+        >最近提交 {{ lastCommitText }}</span
+      >
+    </footer>
     <Teleport :to="docHeadEl">
       <div v-if="showNoteTitle" class="note-doc-title">
         <NoteDoneToggle :done="noteDone" :disabled="noteDoneDisabled" @toggle="toggleNoteDone" />
@@ -878,6 +929,27 @@ function openLink(url: string): void {
   flex-direction: column;
   container-type: inline-size;
   container-name: desk-note-pane;
+}
+
+.note-status-bar {
+  flex: none;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 16px;
+  padding: 0 12px;
+  border-top: 1px solid var(--border);
+  background: var(--editor-bg);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+.note-status-item {
+  white-space: nowrap;
 }
 
 .document-toolbar {

@@ -142,4 +142,12 @@ describe('历史正文只读渲染', () => {
     expect(result.html).toContain('type="checkbox"')
     expect(result.html).not.toContain('contenteditable')
   })
+
+  it('renders both inline formula delimiters and display math in historical notes', () => {
+    const inline = String.raw`时间 $O(n)$，空间 \(O(n)\)，价格 $5—$10。`
+    const host = dom(render(`${inline}\n\n$$\nx^2\n$$\n`).html)
+    expect(host.querySelectorAll('.katex')).toHaveLength(3)
+    expect(host.querySelector('.katex-display .katex')).not.toBeNull()
+    expect(host.textContent).toContain('$5—$10')
+  })
 })
