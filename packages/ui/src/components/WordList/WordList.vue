@@ -4,6 +4,7 @@ import { computed, ref, onMounted, onUnmounted, nextTick, watch } from 'vue'
 
 import RightClickMenu from './RightClickMenu.vue'
 import { WORD_LIST_FEATURES_FULL, resolveWordListFeatures } from './wordListFeatures'
+import { rewriteWordMarkdownImages } from './wordListImages'
 import { wordListStorageKey } from './wordListStorage'
 
 const DEFAULT_WORDS_BASE_URL = 'https://github.com/tnotesjs/en-words/blob/main/'
@@ -49,13 +50,12 @@ const isMobile = computed(() => {
   return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)
 })
 
-// checkbox ---------------------------------------------------
-
+const ready = ref(false)
 const pathname = typeof window !== 'undefined' ? window.location.pathname : ''
 const sortedWords = computed(() => {
-  const unique = [...new Set(props.words ?? [])]
-  if (!props.needSort) return unique
-  return unique.sort((a, b) => a.toLowerCase().charCodeAt(0) - b.toLowerCase().charCodeAt(0))
+  const words = [...(props.words ?? [])]
+  if (!props.needSort) return words
+  return words.sort((a, b) => a.toLowerCase().charCodeAt(0) - b.toLowerCase().charCodeAt(0))
 })
 const islandWords = computed(() => encodeURIComponent(JSON.stringify(sortedWords.value)))
 const checkedStates = ref({})
@@ -91,46 +91,22 @@ const reset = () => {
   hideContextMenu()
 }
 
-// word card ---------------------------------------------------
-
-const topZIndex = ref(10000)
-
-const isAutoShowCard = ref(false)
-
-// 卡片状态
-const showCard = ref(false)
-const cardX = ref(0)
-const cardY = ref(0)
-const cardContent = ref('')
 const wordCache = ref({})
 const wordMarkdown = ref({})
-
-// 加载失败的词汇（也就是词库中不存在的词汇）
 const failedWords = ref({})
 
-// pinnedCards: { id, word, x, y, isDragging }
-const pinnedCards = ref([])
-let draggingCard = null
-let offsetX = 0
-let offsetY = 0
+const panelOpen = ref(false)
+const selectedWord = ref('')
+const selectedIndex = ref(-1)
+const panelContent = ref('')
+const panelLoading = ref(false)
+const listWidth = ref(280)
+const rootEl = ref(null)
 
-const CARD_DEFAULT_WIDTH = 400
-const CARD_DEFAULT_HEIGHT = 500
-
-let resizingCard = null
-let startX = 0
-let startY = 0
-let startWidth = 0
-let startHeight = 0
-
-// 右键菜单状态
 const contextMenuVisible = ref(false)
 const contextMenuX = ref(0)
 const contextMenuY = ref(0)
 let currentWordForContextMenu = null
-
-// 防抖计时器
-let hoverTimer = null
 
 function wordSlug(word) {
   return encodeURIComponent(word.toLowerCase().replaceAll(/\s/g, '_'))
@@ -148,7 +124,7 @@ async function ensureWord(word) {
     if (res.ok) {
       const text = await res.text()
       wordMarkdown.value[word] = text
-      wordCache.value[word] = marked.parse(text)
+      wordCache.value[word] = marked.parse(rewriteWordMarkdownImages(text, url))
     } else {
       wordCache.value[word] = `<em>无法加载单词内容</em>`
       failedWords.value[word] = true
@@ -160,12 +136,12 @@ async function ensureWord(word) {
   }
 }
 
-const copiedCardId = ref(null)
+const copied = ref(false)
 let copiedTimer = null
 
-async function copyCardMarkdown(card, event) {
+async function copySelectedMarkdown(event) {
   event.stopPropagation()
-  const markdown = wordMarkdown.value[card.word]
+  const markdown = wordMarkdown.value[selectedWord.value]
   if (!markdown) return
   try {
     await navigator.clipboard.writeText(markdown)
@@ -180,151 +156,63 @@ async function copyCardMarkdown(card, event) {
     document.execCommand('copy')
     field.remove()
   }
-  copiedCardId.value = card.id
+  copied.value = true
   clearTimeout(copiedTimer)
   copiedTimer = setTimeout(() => {
-    copiedCardId.value = null
+    copied.value = false
   }, 1500)
 }
 
-function openCardOnGithub(card, event) {
+function openSelectedOnGithub(event) {
   event.stopPropagation()
-  window.open(wordGithubUrl(card.word), '_blank', 'noopener')
+  if (!selectedWord.value) return
+  window.open(wordGithubUrl(selectedWord.value), '_blank', 'noopener')
 }
 
-/**
- * 显示单词卡片
- */
-const showWordCard = async (e, word) => {
-  if (!features.value.enableCards || !features.value.enableWordData) {
-    return Promise.resolve()
+async function openDetail(word, index) {
+  if (!features.value.enableCards || !features.value.enableWordData) return
+  selectedWord.value = word
+  selectedIndex.value = index
+  panelOpen.value = true
+  copied.value = false
+  if (wordCache.value[word]) {
+    panelContent.value = wordCache.value[word]
+    panelLoading.value = false
+    return
   }
-  cardContent.value = '<em>加载中……</em>'
-  return new Promise((resolve) => {
-    clearTimeout(hoverTimer)
-    hoverTimer = setTimeout(async () => {
-      const { clientX, clientY } = e
-      cardX.value = clientX + 10
-      cardY.value = clientY + 10
-      showCard.value = true
-
-      await ensureWord(word)
-      cardContent.value = wordCache.value[word] || `<em>加载失败</em>`
-      resolve()
-    }, 300)
-  })
+  panelLoading.value = true
+  panelContent.value = '<em>加载中……</em>'
+  await ensureWord(word)
+  if (selectedWord.value !== word) return
+  panelContent.value = wordCache.value[word] || `<em>加载失败</em>`
+  panelLoading.value = false
 }
 
-// const convertMarkdownToHTML = (text) => {
-//   const lines = text.trim().split('\n')
-//   let stack = [{ level: -1, html: [] }]
+function closePanel() {
+  panelOpen.value = false
+}
 
-//   for (let line of lines) {
-//     const match = line.match(/^(\s*)-\s(.*)/)
-//     if (!match) continue
-
-//     const indent = match[1].length
-//     const content = match[2]
-//     const currentLevel = stack[stack.length - 1]
-
-//     const imageMatch = content.match(/^!\$$(.+?)$$/)
-//     const processedContent = imageMatch
-//       ? `<img src="${imageMatch[1]}" alt="" />`
-//       : content
-
-//     // 1. 深了：如果缩进比上一级更深，开启新子列表
-//     if (indent > currentLevel.level) {
-//       stack.push({ level: indent, html: [] })
-//     }
-//     // 2. 浅了：如果缩进更浅，关闭之前的列表直到匹配层级
-//     else if (indent < currentLevel.level) {
-//       while (stack.length > 1 && stack[stack.length - 2].level >= indent) {
-//         const closed = stack.pop()
-//         const innerHTML = closed.html.join('')
-//         stack[stack.length - 1].html.push(`<ul>${innerHTML}</ul>`)
-//       }
-//     }
-//     // 3. 一致：stack[-1] 是与当前 indent 层级一致的节点，添加当前 li 内容。
-//     stack[stack.length - 1].html.push(`<li>${processedContent}</li>`)
-//   }
-
-//   // 清理栈中剩余的 ul
-//   while (stack.length > 1) {
-//     const closed = stack.pop()
-//     const innerHTML = closed.html.join('')
-//     stack[stack.length - 1].html.push(`<ul>${innerHTML}</ul>`)
-//   }
-//   console.log(stack)
-
-//   return stack[0].html.join('')
-// }
+function onWordClick(event, word, index) {
+  if (event.ctrlKey || event.metaKey) return
+  event.preventDefault()
+  if (isMobile.value) {
+    window.open(wordGithubUrl(word), '_blank', 'noopener')
+    return
+  }
+  void openDetail(word, index)
+}
 
 const preloadWords = async () => {
   if (!features.value.enableWordData) return
-  const wordsToPreload = sortedWords.value
+  const wordsToPreload = [...new Set(sortedWords.value)]
   if (!wordsToPreload.length) return
 
   for (let i = 0; i < wordsToPreload.length; i++) {
     const word = wordsToPreload[i]
-
     if (wordCache.value[word]) continue
     await ensureWord(word)
-
-    // 可选：加个延迟避免并发请求过多
     await new Promise((resolve) => setTimeout(resolve, 200))
   }
-}
-
-const pinCard = (word) => {
-  if (!features.value.enableCards) return
-  // 如果已存在该卡片则不再重复添加
-  if (pinnedCards.value.some((card) => card.word === word)) return
-
-  pinnedCards.value.push({
-    id: Date.now(),
-    word,
-    x: cardX.value,
-    y: cardY.value,
-    content: cardContent.value,
-    width: CARD_DEFAULT_WIDTH,
-    height: CARD_DEFAULT_HEIGHT,
-    zIndex: topZIndex.value++
-  })
-}
-
-const bringToFront = (card) => {
-  const index = pinnedCards.value.indexOf(card)
-  if (index > -1) {
-    pinnedCards.value = [
-      ...pinnedCards.value.slice(0, index),
-      ...pinnedCards.value.slice(index + 1),
-      { ...card, zIndex: topZIndex.value++ }
-    ]
-  }
-}
-
-const removeCard = (id) => {
-  pinnedCards.value = pinnedCards.value.filter((card) => card.id !== id)
-}
-
-const startDrag = (card, e) => {
-  draggingCard = card
-  offsetX = e.clientX - card.x
-  offsetY = e.clientY - card.y
-  document.addEventListener('mousemove', onDragging)
-  document.addEventListener('mouseup', stopDrag)
-}
-
-const onDragging = (e) => {
-  if (!draggingCard) return
-  draggingCard.x = e.clientX - offsetX
-  draggingCard.y = e.clientY - offsetY
-}
-
-const stopDrag = () => {
-  draggingCard = null
-  document.removeEventListener('mousemove', onDragging)
-  document.removeEventListener('mouseup', stopDrag)
 }
 
 const showContextMenu = (e, word) => {
@@ -339,75 +227,12 @@ const hideContextMenu = () => {
   contextMenuVisible.value = false
 }
 
-const handleContextMenuPin = () => {
-  if (!features.value.enableContextMenuPin || !features.value.enableCards) {
-    hideContextMenu()
-    return
-  }
-  if (currentWordForContextMenu) {
-    const word = currentWordForContextMenu
-    // 提前加载内容
-    showWordCard({ clientX: contextMenuX.value, clientY: contextMenuY.value }, word).then(() => {
-      pinCard(word)
-      showCard.value = false
-    })
-    hideContextMenu()
-  }
-}
-
-const startResize = (card, e) => {
-  resizingCard = card
-  startX = e.clientX
-  startY = e.clientY
-  startWidth = card.width
-  startHeight = card.height
-
-  document.addEventListener('mousemove', onResizing)
-  document.addEventListener('mouseup', stopResize)
-}
-
-const onResizing = (e) => {
-  if (!resizingCard) return
-
-  const newWidth = startWidth + (e.clientX - startX)
-  const newHeight = startHeight + (e.clientY - startY)
-
-  // 设置最小尺寸
-  if (newWidth > 200) resizingCard.width = newWidth
-  if (newHeight > 100) resizingCard.height = newHeight
-}
-
-const stopResize = () => {
-  resizingCard = null
-  document.removeEventListener('mousemove', onResizing)
-  document.removeEventListener('mouseup', stopResize)
-}
-
-/**
- * 处理鼠标离开事件
- */
-const handleMouseLeave = () => {
-  setTimeout(() => {
-    hideWordCard()
-  }, 100)
-}
-
-/**
- * 隐藏单词卡片
- */
-const hideWordCard = () => {
-  showCard.value = false
-}
-
-// pronounce ----------------------------------------------------------
-
 let currentPronounceAllIndex = ref(0)
 let isPronouncingAll = ref(false)
 let pronounceAllInterval = null
 
 const handlePronounceAll = (lang) => {
   if (isPronouncingAll.value) {
-    // 如果正在播放，就停止
     stopPronounceAll()
     return
   }
@@ -434,10 +259,7 @@ const handlePronounceAll = (lang) => {
   }
 
   speakNext()
-
-  // 每隔 1.5 秒读一个词
   pronounceAllInterval = setInterval(speakNext, 1500)
-
   hideContextMenu()
 }
 
@@ -447,13 +269,12 @@ const stopPronounceAll = () => {
     clearInterval(pronounceAllInterval)
     pronounceAllInterval = null
   }
-  speechSynthesis.cancel() // 停止所有未完成的语音
+  speechSynthesis.cancel()
 }
 
 const handlePronounce = (word, lang = 'en-GB') => {
   if ('speechSynthesis' in window) {
     stopPronounceAll()
-
     const utterance = new SpeechSynthesisUtterance(word)
     utterance.lang = lang
     speechSynthesis.speak(utterance)
@@ -463,34 +284,56 @@ const handlePronounce = (word, lang = 'en-GB') => {
   }
 }
 
-// hooks ----------------------------------------------------------
+let draggingSplit = false
+
+function clampListWidth(next) {
+  const root = rootEl.value
+  const total = root ? root.clientWidth : 880
+  const minList = 180
+  const minDetail = 240
+  const maxList = Math.max(minList, Math.min(total - minDetail - 8, 520))
+  return Math.min(maxList, Math.max(minList, next))
+}
+
+function onSplitMove(event) {
+  if (!draggingSplit || !rootEl.value) return
+  const left = event.clientX - rootEl.value.getBoundingClientRect().left
+  listWidth.value = clampListWidth(left)
+}
+
+function stopSplitDrag() {
+  draggingSplit = false
+  document.removeEventListener('mousemove', onSplitMove)
+  document.removeEventListener('mouseup', stopSplitDrag)
+}
+
+function startSplitDrag(event) {
+  event.preventDefault()
+  draggingSplit = true
+  document.addEventListener('mousemove', onSplitMove)
+  document.addEventListener('mouseup', stopSplitDrag)
+}
 
 onMounted(() => {
   loadCheckedStates()
+  ready.value = true
 
   if (!isMobile.value && features.value.enableWordData) preloadWords()
 
-  // 添加点击事件监听以隐藏右键菜单
   if (typeof document !== 'undefined') {
     document.body.addEventListener('click', hideContextMenu)
   }
 })
 
-// 作用域或词表变了（同一实例换了笔记 / 词表）就按新键重新回读，不沿用旧勾选态
 watch(
   () => [props.storageScope, islandWords.value],
   () => loadCheckedStates()
 )
 
-/**
- * 销毁时清理定时器
- */
 onUnmounted(() => {
-  clearTimeout(hoverTimer)
   clearTimeout(copiedTimer)
+  stopSplitDrag()
   if (typeof document !== 'undefined') {
-    document.removeEventListener('mousemove', onDragging)
-    document.removeEventListener('mouseup', stopDrag)
     document.body.removeEventListener('click', hideContextMenu)
   }
 })
@@ -498,78 +341,76 @@ onUnmounted(() => {
 
 <template>
   <div
+    ref="rootEl"
     class="tn-word-list"
     data-tn-island="word-list"
     :data-words="islandWords"
     :data-need-sort="needSort ? 'true' : 'false'"
+    :data-tn-ready="ready ? '1' : '0'"
+    :class="{ split: ready && panelOpen && !isMobile }"
   >
-    <ol>
-      <li
-        v-for="(word, index) in sortedWords"
-        :key="word"
-        :class="{
-          pronounced: isPronouncingAll && currentPronounceAllIndex === index + 1
-        }"
-      >
-        <span class="index">{{ index + 1 }}.</span>
-        <input
-          type="checkbox"
-          :id="word"
-          :checked="checkedStates[word]"
-          @change="(e) => updateCheckedState(word, e.target.checked)"
-        />
-        <label :for="word">
-          <a
-            :href="`${props.wordsBaseUrl}${encodeURIComponent(
-              word.toLowerCase().replaceAll(/\s/g, '_')
-            )}.md`"
-            :class="{
-              lineThrough: checkedStates[word],
-              textRed: failedWords[word]
-            }"
-            @mouseenter="(e) => features.enableCards && isAutoShowCard && showWordCard(e, word)"
-            @mouseleave="handleMouseLeave"
-            @contextmenu="(e) => showContextMenu(e, word)"
-            @click.ctrl.exact="(e) => handlePronounce(word)"
-          >
-            {{ word }}
-          </a>
-        </label>
-      </li>
-    </ol>
-
-    <div
-      class="wordCard"
-      :style="{ left: cardX + 'px', top: cardY + 'px' }"
-      v-if="features.enableCards && showCard"
-    >
-      <div class="wordCardContent" v-html="cardContent"></div>
+    <div v-if="!ready" class="word-list-skeleton" aria-hidden="true">
+      <div v-for="(_, index) in sortedWords" :key="`sk-${index}`" class="skeleton-row">
+        <span class="skeleton-index"></span>
+        <span class="skeleton-check"></span>
+        <span class="skeleton-word"></span>
+      </div>
     </div>
 
-    <!-- pinned cards -->
-    <template v-if="features.enableCards">
-      <div
-        v-for="card in pinnedCards"
-        :key="card.id"
-        class="wordCard"
-        :style="{
-          left: card.x + 'px',
-          top: card.y + 'px',
-          width: card.width + 'px',
-          height: card.height + 'px',
-          zIndex: card.zIndex
-        }"
-        @mousedown="(e) => startDrag(card, e)"
-        @click="bringToFront(card)"
+    <div v-else class="word-list-live">
+      <ol
+        class="word-list-pane"
+        :style="panelOpen && !isMobile ? { width: listWidth + 'px' } : null"
       >
-        <div class="wordCardTools">
+        <li
+          v-for="(word, index) in sortedWords"
+          :key="`${index}-${word}`"
+          :class="{
+            pronounced: isPronouncingAll && currentPronounceAllIndex === index + 1,
+            selected: panelOpen && selectedIndex === index
+          }"
+        >
+          <span class="index">{{ index + 1 }}.</span>
+          <input
+            type="checkbox"
+            :id="`wl-${index}-${word}`"
+            :checked="checkedStates[word]"
+            @change="(e) => updateCheckedState(word, e.target.checked)"
+          />
+          <label :for="`wl-${index}-${word}`">
+            <a
+              :href="wordGithubUrl(word)"
+              :class="{
+                lineThrough: checkedStates[word],
+                textRed: failedWords[word]
+              }"
+              @contextmenu="(e) => showContextMenu(e, word)"
+              @click.ctrl.exact="(e) => handlePronounce(word)"
+              @click="(e) => onWordClick(e, word, index)"
+            >
+              {{ word }}
+            </a>
+          </label>
+        </li>
+      </ol>
+
+      <div
+        v-if="panelOpen && !isMobile"
+        class="word-list-splitter"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="调整单词列表和详情宽度"
+        @mousedown="startSplitDrag"
+      ></div>
+
+      <aside v-if="panelOpen && !isMobile" class="word-detail-pane">
+        <div class="word-detail-tools">
           <button
             type="button"
             class="cardTool"
             aria-label="在 GitHub 打开"
             title="在 GitHub 打开"
-            @mousedown.stop
-            @click.stop="openCardOnGithub(card, $event)"
+            @click="openSelectedOnGithub"
           >
             <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
               <path
@@ -581,18 +422,11 @@ onUnmounted(() => {
           <button
             type="button"
             class="cardTool"
-            :aria-label="copiedCardId === card.id ? '已复制' : '复制 Markdown'"
-            :title="copiedCardId === card.id ? '已复制' : '复制 Markdown'"
-            @mousedown.stop
-            @click.stop="copyCardMarkdown(card, $event)"
+            :aria-label="copied ? '已复制' : '复制 Markdown'"
+            :title="copied ? '已复制' : '复制 Markdown'"
+            @click="copySelectedMarkdown"
           >
-            <svg
-              v-if="copiedCardId !== card.id"
-              viewBox="0 0 24 24"
-              width="16"
-              height="16"
-              aria-hidden="true"
-            >
+            <svg v-if="!copied" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
               <path
                 fill="none"
                 stroke="currentColor"
@@ -611,14 +445,14 @@ onUnmounted(() => {
               />
             </svg>
           </button>
+          <button type="button" class="closeBtn" aria-label="关闭详情" @click="closePanel">
+            ✖
+          </button>
         </div>
-        <div class="wordCardContentWrapper">
-          <div class="wordCardContent" v-html="card.content"></div>
-        </div>
-        <button class="closeBtn" @mousedown.stop @click.stop="removeCard(card.id)">✖</button>
-        <div class="resizeHandle" @mousedown.stop="startResize(card, $event)"></div>
-      </div>
-    </template>
+        <div class="word-detail-title">{{ selectedWord }}</div>
+        <div class="wordCardContent" v-html="panelContent"></div>
+      </aside>
+    </div>
   </div>
 
   <RightClickMenu
@@ -626,19 +460,8 @@ onUnmounted(() => {
     :show="contextMenuVisible"
     :x="contextMenuX"
     :y="contextMenuY"
-    :isAutoShowCard="isAutoShowCard"
-    :showPin="features.enableContextMenuPin"
-    :showAutoShowCard="features.enableContextMenuAutoShowCard"
-    @pin="handleContextMenuPin"
     @pronounce="(lang) => handlePronounce(currentWordForContextMenu, lang)"
     @pronounceAll="(lang) => handlePronounceAll(lang)"
-    @autoShowCard="
-      () => {
-        if (!features.enableContextMenuAutoShowCard) return
-        isAutoShowCard = !isAutoShowCard
-        hideContextMenu()
-      }
-    "
     @checkAll="checkAll"
     @reset="reset"
   />
@@ -649,8 +472,8 @@ onUnmounted(() => {
   padding: 12px 16px;
   border: 1px solid var(--tn-c-divider);
   border-radius: 8px;
+  max-width: 920px;
 
-  // Checkbox 样式
   input[type='checkbox'] {
     appearance: none;
     -webkit-appearance: none;
@@ -683,7 +506,6 @@ onUnmounted(() => {
     }
   }
 
-  // 链接样式
   a {
     text-decoration: none;
     color: #4fc3f7;
@@ -702,7 +524,6 @@ onUnmounted(() => {
     }
   }
 
-  // 单词列表样式
   ol {
     list-style: none;
     margin: 0;
@@ -712,63 +533,103 @@ onUnmounted(() => {
       display: flex;
       align-items: center;
       margin-bottom: 8px;
-      transition: all 0.3s ease;
+      border-radius: 4px;
 
-      &.pronounced {
+      &.pronounced,
+      &.selected {
         background-color: rgba(255, 255, 0, 0.1);
       }
     }
   }
 
-  // 序号样式
   .index {
     margin-right: 10px;
     color: #aaa;
   }
 }
 
-.wordCard {
-  position: fixed;
-  z-index: 9999;
-  background: var(--tn-c-bg-elv, var(--tn-c-bg));
-  border: 1px solid var(--tn-c-divider);
-  box-shadow: var(--tn-shadow-2);
-  padding: 12px 16px;
-  max-width: 600px;
-  min-width: 200px;
-  min-height: 100px;
-  font-size: 14px;
-  line-height: 1.4;
-  border-radius: 8px;
-  color: var(--tn-c-text);
-  pointer-events: auto;
-  font-family: var(--tn-font-sans, sans-serif);
-  cursor: move;
-
-  .closeBtn {
-    position: absolute;
-    right: 5px;
-    top: 5px;
-    background: none;
-    border: none;
-    font-size: 16px;
-    cursor: pointer;
-    color: var(--tn-c-text-2);
-
-    &:hover {
-      color: var(--tn-c-text);
-    }
-  }
+.word-list-live {
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
 }
 
-// 卡片内容包裹器
-.wordCardTools {
-  position: absolute;
-  top: 6px;
-  left: 8px;
-  z-index: 2;
+.word-list-pane {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.tn-word-list.split .word-list-pane {
+  flex: 0 0 auto;
+  overflow: auto;
+  max-height: 70vh;
+}
+
+.word-list-splitter {
+  flex: 0 0 8px;
+  margin: 0 4px;
+  cursor: col-resize;
+  border-radius: 4px;
+  background: var(--tn-c-divider);
+}
+
+.word-detail-pane {
+  position: relative;
+  flex: 1 1 280px;
+  min-width: 240px;
+  max-height: 70vh;
+  overflow: auto;
+  padding: 8px 8px 8px 12px;
+  border-left: 1px solid var(--tn-c-divider);
+}
+
+.word-detail-tools {
   display: flex;
+  align-items: center;
   gap: 2px;
+  margin-bottom: 8px;
+}
+
+.word-detail-title {
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+.word-list-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.skeleton-row {
+  display: flex;
+  align-items: center;
+  min-height: 24px;
+}
+
+.skeleton-index,
+.skeleton-check,
+.skeleton-word {
+  display: block;
+  background: color-mix(in srgb, var(--tn-c-text) 12%, transparent);
+  border-radius: 4px;
+}
+
+.skeleton-index {
+  width: 22px;
+  height: 12px;
+  margin-right: 10px;
+}
+
+.skeleton-check {
+  width: 16px;
+  height: 16px;
+  margin: 0 8px;
+}
+
+.skeleton-word {
+  width: 88px;
+  height: 12px;
 }
 
 .cardTool {
@@ -790,36 +651,41 @@ onUnmounted(() => {
   }
 }
 
-.wordCardContentWrapper {
-  width: 100%;
-  height: 100%;
-  overflow: auto;
-  box-sizing: border-box;
-  padding-top: 22px;
+.closeBtn {
+  margin-left: auto;
+  background: none;
+  border: none;
+  font-size: 16px;
+  cursor: pointer;
+  color: var(--tn-c-text-2);
+
+  &:hover {
+    color: var(--tn-c-text);
+  }
 }
 
-// 卡片内容样式
 .wordCardContent {
   :deep(ul) {
     margin: 0.5rem 0;
     padding-left: 1rem;
   }
+
+  :deep(img) {
+    max-width: 100%;
+    height: auto;
+  }
+}
+</style>
+
+<style lang="scss">
+.tn-word-list ol {
+  list-style: none;
+  margin: 0;
+  padding-left: 0;
 }
 
-// 调整大小手柄
-.resizeHandle {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 12px;
-  height: 12px;
-  background-color: var(--tn-c-text-2);
-  cursor: nwse-resize;
-  z-index: 2;
-  border-radius: 50%;
-
-  &:hover {
-    background-color: var(--tn-c-text);
-  }
+.tn-word-list[data-tn-ready='0'] .word-list-live,
+.tn-word-list:not([data-tn-ready]) ol {
+  display: none;
 }
 </style>

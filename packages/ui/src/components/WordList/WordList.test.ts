@@ -1,13 +1,17 @@
 /** @vitest-environment happy-dom */
 
 import { createApp, h, nextTick } from 'vue'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import WordList from './WordList.vue'
-import { WORD_LIST_FEATURES_STATIC } from './wordListFeatures'
+import { WORD_LIST_FEATURES_FULL, WORD_LIST_FEATURES_STATIC } from './wordListFeatures'
 import { deskWordListStorageScope, wordListStorageKey } from './wordListStorage'
 
-function mount(words: string[], storageScope?: string): HTMLElement {
+async function mount(
+  words: string[],
+  storageScope?: string,
+  extraProps: Record<string, unknown> = {}
+): Promise<HTMLElement> {
   const host = document.createElement('div')
   document.body.append(host)
   createApp({
@@ -15,9 +19,11 @@ function mount(words: string[], storageScope?: string): HTMLElement {
       h(WordList, {
         words,
         features: { ...WORD_LIST_FEATURES_STATIC },
-        ...(storageScope === undefined ? {} : { storageScope })
+        ...(storageScope === undefined ? {} : { storageScope }),
+        ...extraProps
       })
   }).mount(host)
+  await nextTick()
   return host
 }
 
@@ -33,30 +39,43 @@ async function toggle(host: HTMLElement, index: number): Promise<void> {
 afterEach(() => {
   document.body.innerHTML = ''
   localStorage.clear()
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
 })
 
 describe('WordList', () => {
-  it('每个词只显示一份序号', () => {
-    const host = mount(['cancel', 'sake'])
+  it('每个词只显示一份序号', async () => {
+    const host = await mount(['cancel', 'sake'])
     expect([...host.querySelectorAll('.index')].map((node) => node.textContent)).toEqual([
       '1.',
       '2.'
     ])
   })
 
-  it('右键单词打开自定义菜单', async () => {
-    const host = mount(['cancel'])
+  it('保留原始重复词条', async () => {
+    const host = await mount(['to', 'have', 'to'])
+    expect([...host.querySelectorAll('a')].map((node) => node.textContent?.trim())).toEqual([
+      'to',
+      'have',
+      'to'
+    ])
+  })
+
+  it('右键单词打开自定义菜单，且不再包含 Pin 和 Auto Show Card', async () => {
+    const host = await mount(['cancel'])
     const link = host.querySelector('a')!
     link.dispatchEvent(
       new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 8, clientY: 12 })
     )
     await nextTick()
-    expect(document.querySelector('.rightClickMenu')?.textContent ?? '').toContain('Pronounce')
+    const menu = document.querySelector('.rightClickMenu')?.textContent ?? ''
+    expect(menu).toContain('Pronounce')
+    expect(menu).not.toContain('Pin')
+    expect(menu).not.toContain('Auto Show Card')
   })
 
   it('未注入作用域时沿用 pathname + 单词作为键（SSG 行为不变）', async () => {
-    const host = mount(['apple'])
-    await nextTick()
+    const host = await mount(['apple'])
     await toggle(host, 0)
     expect(localStorage.getItem(`${window.location.pathname}-apple`)).toBe('true')
   })
@@ -64,22 +83,143 @@ describe('WordList', () => {
   it('不同笔记作用域的勾选态互不影响', async () => {
     const scopeA = deskWordListStorageScope('kb', 'note-a')
     const scopeB = deskWordListStorageScope('kb', 'note-b')
-    const a = mount(['apple', 'cherry'], scopeA)
-    await nextTick()
+    const a = await mount(['apple', 'cherry'], scopeA)
     await toggle(a, 0)
     expect(checkbox(a, 0).checked).toBe(true)
     expect(localStorage.getItem(wordListStorageKey(scopeA, '', 'apple'))).toBe('true')
     expect(localStorage.getItem(`${window.location.pathname}-apple`)).toBe(null)
 
-    const b = mount(['apple', 'cherry'], scopeB)
-    await nextTick()
+    const b = await mount(['apple', 'cherry'], scopeB)
     expect(checkbox(b, 0).checked).toBe(false)
     expect(checkbox(b, 1).checked).toBe(false)
 
     // 同一作用域重新挂载能读回勾选态
-    const again = mount(['apple', 'cherry'], scopeA)
-    await nextTick()
+    const again = await mount(['apple', 'cherry'], scopeA)
     expect(checkbox(again, 0).checked).toBe(true)
+  })
+})
+
+async function openWordDetail(host: HTMLElement): Promise<void> {
+  const link = host.querySelector('a')!
+  link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+  for (let i = 0; i < 6; i++) {
+    await Promise.resolve()
+    await nextTick()
+  }
+}
+
+describe('WordList relative images', () => {
+  it('卡片里把 ./cancel.webp 改写成该单词文件的 raw URL', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        text: async () => '![](./cancel.webp)\n\n- cancel\n'
+      }))
+    )
+
+    const host = await mount(['cancel'], undefined, {
+      features: { ...WORD_LIST_FEATURES_FULL }
+    })
+    await openWordDetail(host)
+
+    const img = document.querySelector('.wordCardContent img') as HTMLImageElement | null
+    expect(img?.getAttribute('src')).toBe(
+      'https://raw.githubusercontent.com/tnotesjs/en-words/refs/heads/main/cancel.webp'
+    )
+  })
+
+  it('自定义 wordsRawBaseUrl 时相对图片跟该前缀走', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        text: async () => '![](./cancel.webp)\n'
+      }))
+    )
+
+    const host = await mount(['cancel'], undefined, {
+      features: { ...WORD_LIST_FEATURES_FULL },
+      wordsRawBaseUrl: 'https://cdn.example.com/words/'
+    })
+    await openWordDetail(host)
+
+    const img = document.querySelector('.wordCardContent img') as HTMLImageElement | null
+    expect(img?.getAttribute('src')).toBe('https://cdn.example.com/words/cancel.webp')
+  })
+
+  it('原有绝对 CDN 图片地址保持不变', async () => {
+    const cdn = 'https://cdn.jsdelivr.net/gh/tnotesjs/en-words@main/cancel.webp'
+    vi.useFakeTimers()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        text: async () => `![](${cdn})\n`
+      }))
+    )
+
+    const host = await mount(['cancel'], undefined, {
+      features: { ...WORD_LIST_FEATURES_FULL }
+    })
+    await openWordDetail(host)
+
+    const img = document.querySelector('.wordCardContent img') as HTMLImageElement | null
+    expect(img?.getAttribute('src')).toBe(cdn)
+  })
+})
+
+describe('WordList split pane', () => {
+  it('点击单词后右侧显示详情，切换单词后面板立刻更新，关闭后右栏消失', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => ({
+        ok: true,
+        text: async () => `- ${String(url).split('/').pop()}\n`
+      }))
+    )
+    const host = await mount(['cancel', 'sake'], undefined, {
+      features: { ...WORD_LIST_FEATURES_FULL }
+    })
+    const links = [...host.querySelectorAll('a')]
+    links[0]!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    await openWordDetail(host)
+    expect(host.querySelector('.word-detail-pane')).not.toBeNull()
+    expect(host.querySelector('.word-detail-title')?.textContent).toBe('cancel')
+    expect(host.querySelector('.word-list-splitter')).not.toBeNull()
+    expect(host.querySelector('[aria-label="复制 Markdown"]')).not.toBeNull()
+    expect(host.querySelector('[aria-label="在 GitHub 打开"]')).not.toBeNull()
+
+    links[1]!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    for (let i = 0; i < 6; i++) {
+      await Promise.resolve()
+      await nextTick()
+    }
+    expect(host.querySelector('.word-detail-title')?.textContent).toBe('sake')
+
+    host.querySelector<HTMLButtonElement>('[aria-label="关闭详情"]')!.click()
+    await nextTick()
+    expect(host.querySelector('.word-detail-pane')).toBeNull()
+  })
+
+  it('手机端点击单词直接打开 GitHub 链接', async () => {
+    vi.stubGlobal('navigator', { userAgent: 'iPhone' })
+    const open = vi.fn()
+    vi.stubGlobal('open', open)
+    const host = await mount(['cancel'], undefined, {
+      features: { ...WORD_LIST_FEATURES_FULL }
+    })
+    host
+      .querySelector('a')!
+      .dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    expect(open).toHaveBeenCalledWith(
+      'https://github.com/tnotesjs/en-words/blob/main/cancel.md',
+      '_blank',
+      'noopener'
+    )
+    expect(host.querySelector('.word-detail-pane')).toBeNull()
   })
 })
 

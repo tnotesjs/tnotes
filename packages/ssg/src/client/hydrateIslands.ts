@@ -243,7 +243,6 @@ async function hydrateWordLists(root: ParentNode): Promise<void> {
   const wordListMod = await import('@tnotesjs/ui/word-list')
   const WordList = wordListMod.default
   for (const el of nodes) {
-    el.dataset.tnReady = '1'
     let words: string[] = []
     try {
       const parsed = JSON.parse(decodeURIComponent(el.dataset.words || '[]')) as unknown
@@ -253,6 +252,7 @@ async function hydrateWordLists(root: ParentNode): Promise<void> {
       continue
     }
     const host = document.createElement('div')
+    host.innerHTML = el.innerHTML
     el.replaceWith(host)
     createApp(WordList, {
       words,

@@ -6,7 +6,7 @@ import {
   NotesTable,
   Footprints,
   WordList,
-  WORD_LIST_FEATURES_STATIC
+  WORD_LIST_FEATURES_FULL
 } from '@tnotesjs/ui'
 import type { NotesTableRow, FootprintsPayload } from '@tnotesjs/ui'
 
@@ -106,7 +106,7 @@ export function mountBilibiliVideoPreview(
   }
 }
 
-/** Mounts WordList with the static (preview-safe) feature preset. */
+/** Mounts WordList with the same interactive features as the PC site. */
 export function mountWordListPreview(
   host: HTMLElement,
   props: WordListPreviewProps
@@ -114,7 +114,7 @@ export function mountWordListPreview(
   const initial = normalizeWordList(props)
   const withFeatures = {
     ...initial,
-    features: WORD_LIST_FEATURES_STATIC
+    features: WORD_LIST_FEATURES_FULL
   }
   const handle = mountVuePreview(host, 'desk-word-list-root', WordList, withFeatures, (a, b) => {
     const na = normalizeWordList(a as WordListPreviewProps)
@@ -130,7 +130,7 @@ export function mountWordListPreview(
     update: (next) =>
       handle.update({
         ...normalizeWordList(next),
-        features: WORD_LIST_FEATURES_STATIC
+        features: WORD_LIST_FEATURES_FULL
       }),
     unmount: handle.unmount
   }
