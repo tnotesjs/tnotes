@@ -29,7 +29,35 @@ try {
   const toolbar = (card = widget()) => card.locator('.word-detail-tools')
   const heading = (card = widget()) => card.locator('.word-detail-title')
   const scroll = (card = widget()) => card.locator('.word-detail-scroll')
-  const action = (name, card = widget()) => toolbar(card).getByRole('button', { name, exact: true })
+  const copy = (card = widget()) => card.locator('.word-detail-copy')
+  const action = (name, card = widget()) =>
+    name === '复制词条 Markdown'
+      ? copy(card)
+      : toolbar(card).getByRole('button', { name, exact: true })
+  const flipSlot = (name) => action(name).locator('..')
+  const flipOpacity = (name) =>
+    flipSlot(name).evaluate((element) => getComputedStyle(element).opacity)
+  async function expectCopyOpacity(value) {
+    await page.waitForFunction(
+      (value) => {
+        const button = [...document.querySelectorAll('.word-detail-copy')].find(
+          (element) => element.getClientRects().length
+        )
+        return button && getComputedStyle(button).opacity === value
+      },
+      value,
+      { timeout: 5000 }
+    )
+  }
+
+  async function hoverCopy() {
+    await copy().scrollIntoViewIfNeeded()
+    await scroll().hover({ position: { x: 24, y: 20 } })
+    await expectCopyOpacity('1')
+    const bounds = await copy().boundingBox()
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
+    await page.locator('.word-detail-copy:hover').waitFor({ timeout: 5000 })
+  }
   const selection = (card = widget()) => list(card).locator('li.selected .index').textContent()
   const passed = (number) => console.log(`✓ ${acceptanceNotes[number - 1].title}`)
 
@@ -52,11 +80,15 @@ try {
   }
 
   async function drag(card, leftWidth, { release = true } = {}) {
+    const handle = card.locator('.word-list-splitter')
+    await handle.scrollIntoViewIfNeeded()
     const pane = await list(card).boundingBox()
-    const divider = await card.locator('.word-list-splitter').boundingBox()
-    const x = divider.x + divider.width / 2
-    const y = divider.y + Math.min(42, divider.height / 2)
-    await page.mouse.move(x, y)
+    const divider = await handle.boundingBox()
+    const position = { x: divider.width / 2, y: Math.min(42, divider.height / 2) }
+    await handle.hover({ position })
+    const readyDivider = await handle.boundingBox()
+    const x = readyDivider.x + position.x
+    const y = readyDivider.y + position.y
     await page.mouse.down()
     await page.mouse.move(x - pane.width + leftWidth, y, { steps: 12 })
     if (release) await page.mouse.up()
@@ -74,6 +106,14 @@ try {
 
   await word()
   const top = (await toolbar().boundingBox()).y
+  const copyBounds = await copy().boundingBox()
+  const closeBounds = await action('关闭详情').boundingBox()
+  assert.ok(
+    Math.abs(copyBounds.x + copyBounds.width - closeBounds.x - closeBounds.width) < 1,
+    'Copy is right-aligned with Close'
+  )
+  assert.equal(await toolbar().locator('.word-detail-copy').count(), 0)
+  assert.equal(await scroll().locator('.word-detail-copy').count(), 0)
   await scroll().evaluate((element) => (element.scrollTop = 180))
   assert.ok(await scroll().evaluate((element) => element.scrollTop > 0))
   assert.equal(
@@ -81,9 +121,32 @@ try {
     top,
     'the header does not scroll with definitions'
   )
-  for (const name of ['在 GitHub 打开', '复制词条 Markdown', '关闭详情']) {
+  assert.equal(
+    (await copy().boundingBox()).y,
+    copyBounds.y,
+    'floating Copy stays anchored to the detail'
+  )
+  for (const name of ['在 GitHub 打开', '关闭详情']) {
     assert.ok(await action(name).isVisible(), name)
   }
+  await list().hover()
+  await expectCopyOpacity('0')
+  await toolbar().hover()
+  await expectCopyOpacity('0')
+  await hoverCopy()
+  assert.equal(
+    await copy().evaluate((element) => {
+      const canvas = document.createElement('canvas')
+      const context = canvas.getContext('2d')
+      context.fillStyle = getComputedStyle(element).backgroundColor
+      context.fillRect(0, 0, 1, 1)
+      return context.getImageData(0, 0, 1, 1).data[3]
+    }),
+    255,
+    'Copy background stays opaque over the image when hovered'
+  )
+  await toolbar().hover()
+  await expectCopyOpacity('0')
   await widget().evaluate((element) => (element.closest('.cm-scroller').scrollTop += 65))
   assert.ok((await toolbar().boundingBox()).y < top, 'the card scrolls with the note')
   passed(1)
@@ -114,7 +177,41 @@ try {
 
   await openCase(3)
   await word()
-  assert.ok(await action('上一词').isDisabled())
+  assert.equal(await action('上一词').isDisabled(), false)
+  await page.mouse.move(0, 0)
+  assert.equal(await flipOpacity('下一词'), '0', 'the flip button is hidden at rest')
+  const nextAtRest = await action('下一词').boundingBox()
+  await toolbar().hover()
+  assert.equal(
+    await flipOpacity('下一词'),
+    '1',
+    'hovering anywhere in the header reveals the buttons'
+  )
+  for (const [name, text] of [
+    ['上一词', '上一词（← 或 ↑）'],
+    ['下一词', '下一词（→ 或 ↓）'],
+    ['上一词', '上一词（← 或 ↑）']
+  ]) {
+    await flipSlot(name).hover()
+    const hint = flipSlot(name).locator('.word-list-hint')
+    await hint.waitFor()
+    assert.equal(await hint.textContent(), text)
+  }
+  assert.equal(await action('上一词').getAttribute('aria-keyshortcuts'), 'ArrowLeft ArrowUp')
+  assert.equal(await action('下一词').getAttribute('aria-keyshortcuts'), 'ArrowRight ArrowDown')
+  await heading().hover()
+  const headingHint = heading().locator('..').locator('.word-list-hint')
+  await headingHint.waitFor()
+  assert.equal(await headingHint.textContent(), '点击词名或按空格：勾选或取消勾选')
+  assert.equal(
+    await heading().evaluate((element) => getComputedStyle(element).backgroundColor),
+    'rgba(0, 0, 0, 0)',
+    'hovering the title does not highlight its background'
+  )
+  await action('上一词').click()
+  assert.equal(await selection(), '3.', 'previous wraps from the first row to the last')
+  await action('下一词').click()
+  assert.equal(await selection(), '1.', 'next wraps from the last row to the first')
   for (const [index, title] of [
     ['2.', 'have'],
     ['3.', 'to']
@@ -122,10 +219,20 @@ try {
     await action('下一词').click()
     assert.equal(await selection(), index)
     assert.equal(await heading().textContent(), title)
+    assert.deepEqual(
+      await action('下一词').boundingBox(),
+      nextAtRest,
+      'the button stays in its slot'
+    )
   }
-  assert.ok(await action('下一词').isDisabled())
+  assert.equal(await action('下一词').isDisabled(), false)
   await action('上一词').click()
   assert.equal(await selection(), '2.')
+  await page.mouse.move(0, 0)
+  await action('上一词').focus()
+  await page.keyboard.press('Tab')
+  assert.ok(await heading().evaluate((element) => element.matches(':focus-visible')))
+  assert.equal(await flipOpacity('下一词'), '1', 'keyboard focus also reveals the buttons')
   passed(3)
 
   await openCase(4)
@@ -175,7 +282,17 @@ try {
         (img) => img.complete && img.naturalWidth
       )
     )
-    await action('复制词条 Markdown').click()
+    if (index === 0) {
+      await copy().focus()
+      await page.keyboard.press('Space')
+      assert.equal(
+        await list().getByRole('checkbox', { name: sample, exact: true }).isChecked(),
+        false
+      )
+    } else {
+      await hoverCopy()
+      await copy().click()
+    }
     const markdown = await page.evaluate(() => globalThis.wordListAcceptanceClipboard)
     assert.equal(markdown, expectedClipboard[sample])
     assert.equal(markdown.split('\n').length, clipboardSamples[sample].split('\n').length)
@@ -301,6 +418,16 @@ try {
   assert.equal(longList.height, original.height)
   assert.ok(longList.content > longList.height)
   assert.ok(await firstTwentyFit(hundred))
+  const activeRowIsVisible = (pane) =>
+    pane.evaluate((element) => {
+      const row = element.querySelector('.selected').getBoundingClientRect()
+      const viewport = element.getBoundingClientRect()
+      return row.top >= viewport.top - 1 && row.bottom <= viewport.bottom + 1
+    })
+  await word(19, widget(1))
+  await page.keyboard.press('ArrowRight')
+  assert.equal(await selection(widget(1)), '21.')
+  assert.ok(await activeRowIsVisible(hundred), 'switching keeps the next row in view')
   assert.equal(
     await hundred.evaluate((element) => {
       element.scrollTop = element.scrollHeight
@@ -312,6 +439,20 @@ try {
       )
     }),
     true
+  )
+  await word(99, widget(1))
+  const noteTop = await hundred.evaluate((element) => element.closest('.cm-scroller').scrollTop)
+  await page.keyboard.press('ArrowRight')
+  assert.equal(await selection(widget(1)), '1.')
+  assert.equal(await hundred.evaluate((element) => element.scrollTop), 0)
+  assert.ok(await activeRowIsVisible(hundred), 'wrapping to the first word reveals it')
+  await page.keyboard.press('ArrowLeft')
+  assert.equal(await selection(widget(1)), '100.')
+  assert.ok(await activeRowIsVisible(hundred), 'wrapping to the last word reveals it')
+  assert.equal(
+    await hundred.evaluate((element) => element.closest('.cm-scroller').scrollTop),
+    noteTop,
+    'switching scrolls the word list, not the note'
   )
   passed(12)
 
@@ -329,8 +470,40 @@ try {
   await page.keyboard.press('ArrowUp')
   assert.equal(await selection(widget(1)), '1.')
   assert.equal(await selection(), '3.')
+  const firstCheck = list().getByRole('checkbox', { name: 'review-003', exact: true })
+  const secondCheck = list(widget(1)).getByRole('checkbox', { name: 'review-004', exact: true })
+  await scroll().click({ position: { x: 8, y: 8 } })
+  await page.keyboard.press('Space')
+  assert.equal(await firstCheck.isChecked(), true)
+  assert.equal(await secondCheck.isChecked(), false)
+  assert.equal(await toolbar().getByRole('status').textContent(), '已勾选')
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate((theme) => (document.documentElement.dataset.theme = theme), theme)
+    const [actual, expected] = await heading().evaluate((element) => {
+      const sample = document.createElement('span')
+      sample.style.color = 'var(--tn-c-success)'
+      element.append(sample)
+      const expected = getComputedStyle(sample).color
+      sample.remove()
+      return [getComputedStyle(element).color, expected]
+    })
+    assert.equal(actual, expected, `the checked title uses the theme’s green in ${theme} mode`)
+  }
+  await firstCheck.focus()
+  await page.keyboard.press('Space')
+  assert.equal(await firstCheck.isChecked(), false, 'native checkbox Space is handled only once')
+  assert.equal(await toolbar().getByRole('status').textContent(), '未勾选')
+  assert.equal(await heading().getAttribute('aria-pressed'), 'false')
+  await heading().click()
+  assert.equal(await firstCheck.isChecked(), true)
+  assert.equal(await heading().getAttribute('aria-pressed'), 'true')
+  assert.equal(await selection(), '3.')
+  await heading().press('Space')
+  assert.equal(await firstCheck.isChecked(), false, 'the focused title button also toggles once')
   await page
-    .getByText('两组各点中间一词，分别按方向键。最后点本行正文，再试方向键。', { exact: true })
+    .getByText('两组各点中间一词，分别按方向键或空格。最后点本行正文，再试方向键。', {
+      exact: true
+    })
     .click()
   assert.equal(
     await page.evaluate(() => Boolean(document.activeElement.closest('.tn-word-list'))),

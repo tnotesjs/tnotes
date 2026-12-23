@@ -1,17 +1,14 @@
 <script setup lang="ts">
+import WordListHint from './WordListHint.vue'
+
 defineProps<{
-  word: string
   showExpand: boolean
-  canCopy: boolean
-  copied: boolean
-  hasPrevious: boolean
-  hasNext: boolean
+  canNavigate: boolean
 }>()
 
 const emit = defineEmits<{
   expand: []
   github: []
-  copy: []
   previous: []
   next: []
   close: []
@@ -49,44 +46,37 @@ const emit = defineEmits<{
           />
         </svg>
       </button>
-      <button
-        type="button"
-        class="word-tool word-detail-copy"
-        :disabled="!canCopy"
-        :aria-label="copied ? '已复制' : '复制词条 Markdown'"
-        :title="copied ? '已复制' : '复制词条 Markdown'"
-        @click.stop="emit('copy')"
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path v-if="copied" d="m5 12 5 5L20 7" />
-          <path v-else d="M9 9h10v10H9zM5 15V5h10" />
-        </svg>
-      </button>
     </div>
 
     <div class="word-detail-switcher">
-      <button
-        type="button"
-        class="word-tool word-detail-flip"
-        :disabled="!hasPrevious"
-        aria-label="上一词"
-        title="上一词"
-        @click.stop="emit('previous')"
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6" /></svg>
-      </button>
-      <span class="word-detail-title" :title="word" aria-live="polite">{{ word }}</span>
-      <button
-        type="button"
-        class="word-tool word-detail-flip"
-        :disabled="!hasNext"
-        aria-label="下一词"
-        title="下一词"
-        @click.stop="emit('next')"
-      >
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 6 6 6-6 6" /></svg>
-      </button>
+      <WordListHint class="word-detail-flip" text="上一词（← 或 ↑）">
+        <button
+          type="button"
+          class="word-tool"
+          :disabled="!canNavigate"
+          aria-label="上一词"
+          aria-keyshortcuts="ArrowLeft ArrowUp"
+          @click.stop="emit('previous')"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6" /></svg>
+        </button>
+      </WordListHint>
+      <slot name="word-title" />
+      <WordListHint class="word-detail-flip" text="下一词（→ 或 ↓）">
+        <button
+          type="button"
+          class="word-tool"
+          :disabled="!canNavigate"
+          aria-label="下一词"
+          aria-keyshortcuts="ArrowRight ArrowDown"
+          @click.stop="emit('next')"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 6 6 6-6 6" /></svg>
+        </button>
+      </WordListHint>
     </div>
+
+    <span class="word-detail-check-status" role="status"><slot name="check-status" /></span>
 
     <button
       type="button"
@@ -102,20 +92,22 @@ const emit = defineEmits<{
 
 <style scoped>
 .word-detail-tools {
-  --side-width: 52px;
+  --side-width: 24px;
+  position: relative;
+  z-index: 2;
   display: grid;
   flex: none;
   min-width: 0;
   grid-template-columns: var(--side-width) minmax(0, 1fr) var(--side-width);
   align-items: center;
   gap: 4px;
-  padding: 4px 6px;
+  padding: 4px var(--word-detail-action-inset, 6px);
   border-bottom: 1px solid var(--tn-c-divider);
   background: var(--tn-c-bg);
 }
 
 .word-detail-tools.has-expand {
-  --side-width: 80px;
+  --side-width: 52px;
 }
 
 .word-detail-actions {
@@ -131,11 +123,12 @@ const emit = defineEmits<{
   gap: 2px;
 }
 
-.word-detail-title {
+.word-detail-check-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
   overflow: hidden;
-  font-weight: 600;
-  text-align: center;
-  text-overflow: ellipsis;
+  clip-path: inset(50%);
   white-space: nowrap;
 }
 
@@ -173,8 +166,25 @@ const emit = defineEmits<{
   cursor: default;
 }
 
+.word-detail-flip .word-tool:disabled {
+  pointer-events: none;
+}
+
 .word-detail-close {
   justify-self: end;
+}
+
+@media (hover: hover) {
+  /* Keep the same slots while hidden, so neither the label nor click targets jump. */
+  .word-detail-tools .word-detail-flip {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .word-detail-tools:is(:hover, :has(:focus-visible)) .word-detail-flip {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 
 /* Use the actual pane width, keeping both sides equal so the word never drifts. */
@@ -194,23 +204,12 @@ const emit = defineEmits<{
   }
 
   .word-detail-tools.has-expand {
-    --side-width: 52px;
+    --side-width: 24px;
   }
 }
 
 @container word-detail (max-width: 165px) {
   .word-detail-github {
-    display: none;
-  }
-
-  .word-detail-tools,
-  .word-detail-tools.has-expand {
-    --side-width: 24px;
-  }
-}
-
-@container word-detail (max-width: 120px) {
-  .word-detail-copy {
     display: none;
   }
 }

@@ -4,6 +4,7 @@ import { computed, ref, onMounted, onUnmounted, nextTick, watch } from 'vue'
 
 import RightClickMenu from './RightClickMenu.vue'
 import WordListHeader from './WordListHeader.vue'
+import WordListHint from './WordListHint.vue'
 import { WORD_LIST_FEATURES_FULL, resolveWordListFeatures } from './wordListFeatures'
 import { rewriteWordMarkdownImages } from './wordListImages'
 import { wordListStorageKey } from './wordListStorage'
@@ -100,6 +101,7 @@ const pendingWords = new Map()
 const panelOpen = ref(false)
 const selectedWord = ref('')
 const selectedIndex = ref(-1)
+const selectedWordChecked = computed(() => checkedStates.value[selectedWord.value] === true)
 const panelDetail = ref(null)
 const panelError = ref('')
 const panelLoading = ref(false)
@@ -222,18 +224,32 @@ function keepFocus() {
 
 function moveSelection(direction) {
   const count = sortedWords.value.length
-  const index = panelOpen.value ? selectedIndex.value + direction : direction > 0 ? 0 : count - 1
-  if (index < 0 || index >= count) return
+  if (!count || (panelOpen.value && count === 1)) return
+  const index = panelOpen.value
+    ? (selectedIndex.value + direction + count) % count
+    : direction > 0
+      ? 0
+      : count - 1
   void openDetail(sortedWords.value[index], index)
-  void nextTick(() => {
-    const pane = listPane.value
-    const row = pane?.children[index]
-    if (!pane || !row || listCollapsed.value || index !== selectedIndex.value) return
-    const viewport = pane.getBoundingClientRect()
-    const bounds = row.getBoundingClientRect()
-    if (bounds.top < viewport.top) pane.scrollTop += bounds.top - viewport.top
-    else if (bounds.bottom > viewport.bottom) pane.scrollTop += bounds.bottom - viewport.bottom
-  })
+  void nextTick(() => revealSelectedRow(index))
+}
+
+function revealSelectedRow(index) {
+  const pane = listPane.value
+  const row = pane?.children[index]
+  if (!pane || !row || listCollapsed.value || index !== selectedIndex.value) return
+  // Scroll only the word list, not the surrounding note.
+  const top = pane.getBoundingClientRect().top + pane.clientTop
+  const bottom = top + pane.clientHeight
+  const bounds = row.getBoundingClientRect()
+  if (bounds.top < top) pane.scrollTop += bounds.top - top
+  else if (bounds.bottom > bottom) pane.scrollTop += bounds.bottom - bottom
+}
+
+function toggleSelectedWord() {
+  if (!panelOpen.value || !selectedWord.value) return
+  const word = selectedWord.value
+  updateCheckedState(word, !checkedStates.value[word])
 }
 
 function onWordListKeyDown(event) {
@@ -250,6 +266,24 @@ function onWordListKeyDown(event) {
     !sortedWords.value.length ||
     !root.value?.contains(document.activeElement)
   ) {
+    return
+  }
+  if (event.key === ' ') {
+    const target = event.target
+    // Buttons and checkboxes already respond to Space; let them handle it once.
+    if (
+      !panelOpen.value ||
+      !selectedWord.value ||
+      target?.isContentEditable ||
+      target?.closest?.(
+        'button, input, select, textarea, summary, audio, video, [role="button"], [role="checkbox"]'
+      )
+    ) {
+      return
+    }
+    event.preventDefault()
+    event.stopPropagation()
+    if (!event.repeat) toggleSelectedWord()
     return
   }
   const direction = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key]
@@ -523,37 +557,63 @@ onUnmounted(() => {
 
       <aside v-if="panelOpen && !isMobile" class="word-detail-pane">
         <WordListHeader
-          :word="selectedWord"
           :show-expand="listCollapsed"
-          :can-copy="!!panelDetail?.markdown"
-          :copied="copied"
-          :has-previous="selectedIndex > 0"
-          :has-next="selectedIndex < sortedWords.length - 1"
+          :can-navigate="sortedWords.length > 1"
           @expand="restoreList"
           @github="openSelectedOnGithub"
-          @copy="copySelectedMarkdown"
           @previous="moveSelection(-1)"
           @next="moveSelection(1)"
           @close="closePanel"
-        />
-        <div
-          ref="detailPane"
-          class="word-detail-scroll"
-          :class="{ 'is-scrolling': scrolling.detail }"
-          @scroll.passive="showScrollThumb('detail')"
         >
-          <p v-if="panelLoading" role="status">加载中……</p>
-          <div v-else-if="panelError" class="word-detail-error">
-            <p role="status">{{ panelError }}</p>
-            <button
-              type="button"
-              class="word-detail-retry"
-              @click="openDetail(selectedWord, selectedIndex)"
-            >
-              重试
-            </button>
+          <template #word-title>
+            <WordListHint text="点击词名或按空格：勾选或取消勾选">
+              <button
+                type="button"
+                class="word-detail-title"
+                :aria-label="`勾选或取消勾选 ${selectedWord}`"
+                :aria-pressed="selectedWordChecked"
+                aria-keyshortcuts="Space"
+                @click.stop="toggleSelectedWord"
+              >
+                {{ selectedWord }}
+              </button>
+            </WordListHint>
+          </template>
+          <template #check-status>{{ selectedWordChecked ? '已勾选' : '未勾选' }}</template>
+        </WordListHeader>
+        <div class="word-detail-body">
+          <div
+            ref="detailPane"
+            class="word-detail-scroll"
+            :class="{ 'is-scrolling': scrolling.detail }"
+            @scroll.passive="showScrollThumb('detail')"
+          >
+            <p v-if="panelLoading" role="status">加载中……</p>
+            <div v-else-if="panelError" class="word-detail-error">
+              <p role="status">{{ panelError }}</p>
+              <button
+                type="button"
+                class="word-detail-retry"
+                @click="openDetail(selectedWord, selectedIndex)"
+              >
+                重试
+              </button>
+            </div>
+            <div v-else-if="panelDetail" class="wordCardContent" v-html="panelDetail.html"></div>
           </div>
-          <div v-else-if="panelDetail" class="wordCardContent" v-html="panelDetail.html"></div>
+          <button
+            v-if="panelDetail?.markdown"
+            type="button"
+            class="word-detail-copy"
+            :aria-label="copied ? '已复制' : '复制词条 Markdown'"
+            :title="copied ? '已复制' : '复制词条 Markdown'"
+            @click.stop="copySelectedMarkdown"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path v-if="copied" d="m5 12 5 5L20 7" />
+              <path v-else d="M9 9h10v10H9zM5 15V5h10" />
+            </svg>
+          </button>
         </div>
       </aside>
     </div>
@@ -751,6 +811,7 @@ onUnmounted(() => {
 }
 
 .word-detail-pane {
+  --word-detail-action-inset: 6px;
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
@@ -759,12 +820,95 @@ onUnmounted(() => {
   container: word-detail / inline-size;
 }
 
+.word-detail-title {
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+
+  &[aria-pressed='true'] {
+    color: var(--tn-c-success);
+  }
+}
+
+.word-detail-body {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
 .word-detail-scroll {
+  position: relative;
+  z-index: 0;
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
   padding: 8px;
   overflow-wrap: anywhere;
+}
+
+.word-detail-copy {
+  // Anchor to the card, not to the scrolling content or the window.
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 6px;
+  inset-inline-end: var(--word-detail-action-inset);
+  display: inline-grid;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  place-items: center;
+  border: 1px solid var(--tn-c-divider);
+  border-radius: 4px;
+  background: var(--tn-c-bg-elv);
+  color: var(--tn-c-text-2);
+  cursor: pointer;
+
+  &:hover,
+  &:focus-visible {
+    background: color-mix(in srgb, var(--tn-c-bg-elv) 86%, var(--tn-c-text));
+    color: var(--tn-c-text);
+  }
+
+  svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+}
+
+@media (hover: hover) {
+  .word-detail-copy {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .word-detail-body:hover > .word-detail-copy,
+  .word-detail-copy:focus-visible {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+@container word-detail (max-width: 120px) {
+  .word-detail-copy {
+    display: none;
+  }
 }
 
 :is(.word-list-pane, .word-detail-scroll) {

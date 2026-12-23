@@ -262,7 +262,9 @@ describe('WordList split pane', () => {
     expect(host.querySelector('.word-detail-pane')).not.toBeNull()
     expect(host.querySelector('.word-detail-title')?.textContent).toBe('cancel')
     expect(host.querySelector('.word-list-splitter')).not.toBeNull()
-    expect(host.querySelector('[aria-label="复制词条 Markdown"]')).not.toBeNull()
+    const copy = host.querySelector('[aria-label="复制词条 Markdown"]')!
+    expect(copy.parentElement?.classList.contains('word-detail-body')).toBe(true)
+    expect(copy.closest('.word-detail-tools, .word-detail-scroll')).toBeNull()
     expect(host.querySelector('[aria-label="在 GitHub 打开"]')).not.toBeNull()
 
     links[1]!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
@@ -352,24 +354,101 @@ describe('WordList split pane', () => {
     await press(firstRoot, 'ArrowDown')
     expect(selected(first)).toBe('3.')
     expect(first.querySelector('.word-detail-title')?.textContent).toBe('to')
-    expect(first.querySelector<HTMLButtonElement>('[aria-label="下一词"]')?.disabled).toBe(true)
-    await press(firstRoot, 'ArrowDown')
+    expect(first.querySelector<HTMLButtonElement>('[aria-label="下一词"]')?.disabled).toBe(false)
+    await press(firstRoot, 'ArrowRight')
+    expect(selected(first)).toBe('1.')
+    await press(firstRoot, 'ArrowLeft')
     expect(selected(first)).toBe('3.')
     expect(selected(second)).toBe('1.')
 
     await press(secondRoot, 'ArrowRight')
     expect(selected(first)).toBe('3.')
     expect(selected(second)).toBe('2.')
-    await press(secondRoot, 'ArrowUp')
-    await press(secondRoot, 'ArrowLeft')
+    await press(secondRoot, 'ArrowDown')
     expect(selected(second)).toBe('1.')
-    expect(second.querySelector<HTMLButtonElement>('[aria-label="上一词"]')?.disabled).toBe(true)
+    await press(secondRoot, 'ArrowUp')
+    expect(selected(second)).toBe('2.')
+    expect(second.querySelector<HTMLButtonElement>('[aria-label="上一词"]')?.disabled).toBe(false)
 
     const outside = document.createElement('button')
     document.body.append(outside)
     await press(outside, 'ArrowRight')
     expect(selected(first)).toBe('3.')
-    expect(selected(second)).toBe('1.')
+    expect(selected(second)).toBe('2.')
+  })
+
+  it('does not reopen or reset the detail when there is only one word to navigate', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: true, text: async () => '- definition' }))
+    )
+    const host = await mount(['cancel'], undefined, { features: WORD_LIST_FEATURES_FULL })
+    await openWordDetail(host)
+    const pane = host.querySelector<HTMLElement>('.word-detail-scroll')!
+    pane.scrollTop = 42
+    for (const name of ['上一词', '下一词']) {
+      expect(host.querySelector<HTMLButtonElement>(`[aria-label="${name}"]`)?.disabled).toBe(true)
+    }
+    const root = host.querySelector<HTMLElement>('.tn-word-list')!
+    root.focus()
+    root.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+    await nextTick()
+    expect(pane.scrollTop).toBe(42)
+    expect(host.querySelector('.word-detail-title')?.textContent).toBe('cancel')
+  })
+
+  it('uses Space for only the active word and reflects its checkbox state in the title', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: true, text: async () => '- definition' }))
+    )
+    const first = await mount(['cancel', 'sake'], undefined, { features: WORD_LIST_FEATURES_FULL })
+    const second = await mount(['another'], undefined, { features: WORD_LIST_FEATURES_FULL })
+    await openWordDetail(first, 1)
+    await openWordDetail(second)
+    const root = first.querySelector<HTMLElement>('.tn-word-list')!
+    const header = first.querySelector('.word-detail-tools')!
+    const title = header.querySelector<HTMLButtonElement>('.word-detail-title')!
+    const outside = document.createElement('textarea')
+    document.body.append(outside)
+
+    async function space(target: HTMLElement, repeat = false) {
+      target.focus()
+      const event = new KeyboardEvent('keydown', {
+        key: ' ',
+        repeat,
+        bubbles: true,
+        cancelable: true
+      })
+      target.dispatchEvent(event)
+      await nextTick()
+      return event.defaultPrevented
+    }
+
+    expect(await space(root)).toBe(true)
+    expect(checkbox(first, 1).checked).toBe(true)
+    expect(checkbox(first, 0).checked).toBe(false)
+    expect(checkbox(second, 0).checked).toBe(false)
+    expect(title.getAttribute('aria-pressed')).toBe('true')
+    expect(header.querySelector('[role="status"]')?.textContent).toBe('已勾选')
+
+    expect(await space(root, true)).toBe(true)
+    expect(await space(checkbox(first, 0))).toBe(false)
+    expect(await space(outside)).toBe(false)
+    expect(checkbox(first, 1).checked).toBe(true)
+
+    await toggle(first, 1)
+    expect(title.getAttribute('aria-pressed')).toBe('false')
+    title.click()
+    await nextTick()
+    expect(checkbox(first, 1).checked).toBe(true)
+    expect(title.getAttribute('aria-pressed')).toBe('true')
+    title.click()
+    await nextTick()
+    expect(checkbox(first, 1).checked).toBe(false)
+    await space(root)
+    await space(root)
+    expect(checkbox(first, 1).checked).toBe(false)
   })
 
   it('手机端点击单词直接打开 GitHub 链接', async () => {
