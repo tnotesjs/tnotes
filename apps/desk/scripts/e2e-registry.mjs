@@ -758,6 +758,33 @@ export const SUITES = [
     note: 'Inter 子集离线加载 + 标题/正文/callout 排印与主题色（真实字形）'
   },
   {
+    name: 'e2e-word-list-layout.mjs',
+    area: 'word-list',
+    tier: 'regression',
+    globs: [
+      'packages/ui/src/components/WordList/**',
+      'packages/ui/src/styles/tokens.css',
+      'apps/desk/src/renderer/src/assets/main.css',
+      'apps/desk/src/renderer/src/editor/markdown/componentPreview.ts'
+    ],
+    serial: false,
+    smoke: false,
+    note: 'WordList：复选框对齐、浅深主题选中态、左右分栏滚动条各自自动隐藏'
+  },
+  {
+    name: 'e2e-word-list-acceptance.mjs',
+    area: 'word-list',
+    tier: 'regression',
+    globs: [
+      'packages/ui/src/components/WordList/**',
+      'apps/desk/src/renderer/src/livePreview/cards.ts',
+      'apps/desk/scripts/word-list-acceptance-fixture.mjs'
+    ],
+    serial: false,
+    smoke: false,
+    note: '词卡十三项验收：吸附、窄栏头部、图片复制、高度预算、同页键盘隔离'
+  },
+  {
     name: 'e2e-fidelity.mjs',
     area: 'fidelity',
     tier: 'regression',

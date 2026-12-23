@@ -3,6 +3,7 @@ import { marked } from 'marked'
 import { computed, ref, onMounted, onUnmounted, nextTick, watch } from 'vue'
 
 import RightClickMenu from './RightClickMenu.vue'
+import WordListHeader from './WordListHeader.vue'
 import { WORD_LIST_FEATURES_FULL, resolveWordListFeatures } from './wordListFeatures'
 import { rewriteWordMarkdownImages } from './wordListImages'
 import { wordListStorageKey } from './wordListStorage'
@@ -10,6 +11,8 @@ import { wordListStorageKey } from './wordListStorage'
 const DEFAULT_WORDS_BASE_URL = 'https://github.com/tnotesjs/en-words/blob/main/'
 const DEFAULT_WORDS_RAW_BASE_URL =
   'https://raw.githubusercontent.com/tnotesjs/en-words/refs/heads/main/'
+const SNAP_WIDTH = 104
+const MIN_DETAIL_WIDTH = 36
 
 const props = defineProps({
   words: {
@@ -100,9 +103,15 @@ const selectedIndex = ref(-1)
 const panelDetail = ref(null)
 const panelError = ref('')
 const panelLoading = ref(false)
+const root = ref(null)
 const listWidth = ref(280)
-const rootEl = ref(null)
+const listPane = ref(null)
 const detailPane = ref(null)
+const listCollapsed = ref(false)
+const snapPreview = ref(false)
+let savedListScroll = 0
+const scrolling = ref({ list: false, detail: false })
+const scrollTimers = new Map()
 let selection = 0
 
 const contextMenuVisible = ref(false)
@@ -126,8 +135,8 @@ async function ensureWord(word) {
   const request = (async () => {
     const response = await fetch(url)
     if (!response.ok) throw new Error(`Word request failed: ${response.status}`)
-    const markdown = await response.text()
-    const html = await marked.parse(rewriteWordMarkdownImages(markdown, url))
+    const markdown = rewriteWordMarkdownImages(await response.text(), response.url || url)
+    const html = await marked.parse(markdown)
     const detail = { markdown, html }
     wordCache.set(url, detail)
     return detail
@@ -139,8 +148,7 @@ async function ensureWord(word) {
 const copied = ref(false)
 let copiedTimer = null
 
-async function copySelectedMarkdown(event) {
-  event.stopPropagation()
+async function copySelectedMarkdown() {
   const markdown = panelDetail.value?.markdown
   if (!markdown) return
   const current = selection
@@ -153,9 +161,14 @@ async function copySelectedMarkdown(event) {
     field.style.position = 'fixed'
     field.style.left = '-9999px'
     document.body.append(field)
-    field.select()
-    document.execCommand('copy')
-    field.remove()
+    const focused = document.activeElement
+    try {
+      field.select()
+      if (!document.execCommand('copy')) return
+    } finally {
+      field.remove()
+      focused?.focus({ preventScroll: true })
+    }
   }
   if (current !== selection) return
   copied.value = true
@@ -165,8 +178,7 @@ async function copySelectedMarkdown(event) {
   }, 1500)
 }
 
-function openSelectedOnGithub(event) {
-  event.stopPropagation()
+function openSelectedOnGithub() {
   if (!selectedWord.value) return
   window.open(wordGithubUrl(selectedWord.value), '_blank', 'noopener')
 }
@@ -196,6 +208,73 @@ async function openDetail(word, index) {
 function closePanel() {
   selection += 1
   panelOpen.value = false
+  if (listCollapsed.value) restoreList()
+  cancelSplitDrag()
+  clearScrollActivity()
+  void nextTick(keepFocus)
+}
+
+function keepFocus() {
+  if (!root.value?.contains(document.activeElement)) {
+    root.value?.focus({ preventScroll: true })
+  }
+}
+
+function moveSelection(direction) {
+  const count = sortedWords.value.length
+  const index = panelOpen.value ? selectedIndex.value + direction : direction > 0 ? 0 : count - 1
+  if (index < 0 || index >= count) return
+  void openDetail(sortedWords.value[index], index)
+  void nextTick(() => {
+    const pane = listPane.value
+    const row = pane?.children[index]
+    if (!pane || !row || listCollapsed.value || index !== selectedIndex.value) return
+    const viewport = pane.getBoundingClientRect()
+    const bounds = row.getBoundingClientRect()
+    if (bounds.top < viewport.top) pane.scrollTop += bounds.top - viewport.top
+    else if (bounds.bottom > viewport.bottom) pane.scrollTop += bounds.bottom - viewport.bottom
+  })
+}
+
+function onWordListKeyDown(event) {
+  if (
+    event.defaultPrevented ||
+    event.isComposing ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.altKey ||
+    event.shiftKey ||
+    isMobile.value ||
+    !features.value.enableCards ||
+    !features.value.enableWordData ||
+    !sortedWords.value.length ||
+    !root.value?.contains(document.activeElement)
+  ) {
+    return
+  }
+  const direction = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key]
+  if (!direction) return
+  event.preventDefault()
+  event.stopPropagation()
+  moveSelection(direction)
+}
+
+function showScrollThumb(pane) {
+  scrolling.value[pane] = true
+  clearTimeout(scrollTimers.get(pane))
+  scrollTimers.set(
+    pane,
+    setTimeout(() => {
+      scrolling.value[pane] = false
+      scrollTimers.delete(pane)
+    }, 550)
+  )
+}
+
+function clearScrollActivity() {
+  for (const timer of scrollTimers.values()) clearTimeout(timer)
+  scrollTimers.clear()
+  scrolling.value = { list: false, detail: false }
 }
 
 function onWordClick(event, word, index) {
@@ -277,34 +356,59 @@ const handlePronounce = (word, lang = 'en-GB') => {
   }
 }
 
-let draggingSplit = false
-
-function clampListWidth(next) {
-  const root = rootEl.value
-  const total = root ? root.clientWidth : 880
-  const minList = 180
-  const minDetail = 240
-  const maxList = Math.max(minList, Math.min(total - minDetail - 8, 520))
-  return Math.min(maxList, Math.max(minList, next))
-}
+let splitDrag = null
 
 function onSplitMove(event) {
-  if (!draggingSplit || !rootEl.value) return
-  const left = event.clientX - rootEl.value.getBoundingClientRect().left
-  listWidth.value = clampListWidth(left)
+  const total = listPane.value?.parentElement?.clientWidth
+  if (!splitDrag || event.pointerId !== splitDrag.pointerId || !total) return
+  const maxList = Math.max(0, total - Math.min(MIN_DETAIL_WIDTH, total / 2) - splitDrag.gutter)
+  const next = splitDrag.width + event.clientX - splitDrag.x
+  snapPreview.value = next <= splitDrag.threshold
+  listWidth.value = Math.min(maxList, Math.max(Math.min(56, maxList), next))
 }
 
-function stopSplitDrag() {
-  draggingSplit = false
-  document.removeEventListener('mousemove', onSplitMove)
-  document.removeEventListener('mouseup', stopSplitDrag)
+function finishSplitDrag(event) {
+  if (!splitDrag || event.pointerId !== splitDrag.pointerId) return
+  onSplitMove(event)
+  if (snapPreview.value) {
+    savedListScroll = listPane.value?.scrollTop ?? 0
+    listWidth.value = splitDrag.previousWidth
+    listCollapsed.value = true
+    void nextTick(keepFocus)
+  }
+  splitDrag = null
+  snapPreview.value = false
+}
+
+function cancelSplitDrag() {
+  if (!splitDrag) return
+  listWidth.value = splitDrag.previousWidth
+  splitDrag = null
+  snapPreview.value = false
+}
+
+function restoreList() {
+  listCollapsed.value = false
+  void nextTick(() => {
+    if (listPane.value) listPane.value.scrollTop = savedListScroll
+    keepFocus()
+  })
 }
 
 function startSplitDrag(event) {
+  if (event.button !== 0 || splitDrag || !listPane.value) return
   event.preventDefault()
-  draggingSplit = true
-  document.addEventListener('mousemove', onSplitMove)
-  document.addEventListener('mouseup', stopSplitDrag)
+  keepFocus()
+  const width = listPane.value.getBoundingClientRect().width
+  splitDrag = {
+    x: event.clientX,
+    width,
+    previousWidth: listWidth.value,
+    threshold: Math.min(SNAP_WIDTH, width * 0.65),
+    gutter: event.currentTarget.offsetWidth,
+    pointerId: event.pointerId
+  }
+  event.currentTarget.setPointerCapture(event.pointerId)
 }
 
 onMounted(() => {
@@ -324,7 +428,8 @@ watch(
 onUnmounted(() => {
   selection += 1
   clearTimeout(copiedTimer)
-  stopSplitDrag()
+  clearScrollActivity()
+  cancelSplitDrag()
   if (typeof document !== 'undefined') {
     document.body.removeEventListener('click', hideContextMenu)
   }
@@ -333,13 +438,25 @@ onUnmounted(() => {
 
 <template>
   <div
-    ref="rootEl"
+    ref="root"
     class="tn-word-list"
     data-tn-island="word-list"
     :data-words="islandWords"
     :data-need-sort="needSort ? 'true' : 'false'"
     :data-tn-ready="ready ? '1' : '0'"
-    :class="{ split: ready && panelOpen && !isMobile }"
+    :class="{
+      split: ready && panelOpen && !listCollapsed && !isMobile,
+      'word-list-mobile': isMobile,
+      'is-snapping': snapPreview
+    }"
+    :style="{
+      '--word-index-width': `${String(sortedWords.length).length + 1}ch`,
+      '--word-detail-min-width': `${MIN_DETAIL_WIDTH}px`
+    }"
+    tabindex="-1"
+    @mousedown.stop
+    @click="keepFocus"
+    @keydown="onWordListKeyDown"
   >
     <div v-if="!ready" class="word-list-skeleton" aria-hidden="true">
       <div v-for="(_, index) in sortedWords" :key="`sk-${index}`" class="skeleton-row">
@@ -349,10 +466,14 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <div v-else class="word-list-live" @mousedown.stop>
+    <div v-else class="word-list-live">
       <ol
+        v-show="!listCollapsed"
+        ref="listPane"
         class="word-list-pane"
+        :class="{ 'is-scrolling': scrolling.list }"
         :style="panelOpen && !isMobile ? { width: listWidth + 'px' } : null"
+        @scroll.passive="showScrollThumb('list')"
       >
         <li
           v-for="(word, index) in sortedWords"
@@ -365,93 +486,75 @@ onUnmounted(() => {
           <span class="index">{{ index + 1 }}.</span>
           <input
             type="checkbox"
-            :id="`wl-${index}-${word}`"
+            :aria-label="word"
             :checked="checkedStates[word]"
             @change="(e) => updateCheckedState(word, e.target.checked)"
           />
-          <label :for="`wl-${index}-${word}`">
+          <span class="word-label">
             <a
               :href="wordGithubUrl(word)"
               :class="{ lineThrough: checkedStates[word] }"
+              :aria-current="panelOpen && selectedIndex === index ? 'true' : undefined"
+              :title="word"
               @contextmenu="(e) => showContextMenu(e, word)"
               @click.ctrl.exact.prevent="handlePronounce(word)"
               @click="(e) => onWordClick(e, word, index)"
             >
               {{ word }}
             </a>
-          </label>
+          </span>
         </li>
       </ol>
 
       <div
-        v-if="panelOpen && !isMobile"
+        v-if="panelOpen && !isMobile && !listCollapsed"
         class="word-list-splitter"
         role="separator"
         aria-orientation="vertical"
         aria-label="调整单词列表和详情宽度"
-        @mousedown="startSplitDrag"
-      ></div>
+        @pointerdown="startSplitDrag"
+        @pointermove="onSplitMove"
+        @pointerup="finishSplitDrag"
+        @pointercancel="cancelSplitDrag"
+        @lostpointercapture="cancelSplitDrag"
+      >
+        <span v-if="snapPreview" class="word-snap-hint">松手收起词表</span>
+      </div>
 
-      <aside v-if="panelOpen && !isMobile" ref="detailPane" class="word-detail-pane">
-        <div class="word-detail-tools">
-          <button
-            type="button"
-            class="cardTool"
-            aria-label="在 GitHub 打开"
-            title="在 GitHub 打开"
-            @click="openSelectedOnGithub"
-          >
-            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
-              <path
-                fill="currentColor"
-                d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8"
-              />
-            </svg>
-          </button>
-          <button
-            type="button"
-            class="cardTool"
-            :disabled="!panelDetail?.markdown"
-            :aria-label="copied ? '已复制' : '复制 Markdown'"
-            :title="copied ? '已复制' : '复制 Markdown'"
-            @click="copySelectedMarkdown"
-          >
-            <svg v-if="!copied" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-              <path
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.8"
-                d="M9 9h10v10H9zM5 15V5h10"
-              />
-            </svg>
-            <svg v-else viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-              <path
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.8"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                d="m5 12 5 5L20 7"
-              />
-            </svg>
-          </button>
-          <button type="button" class="closeBtn" aria-label="关闭详情" @click="closePanel">
-            ✖
-          </button>
+      <aside v-if="panelOpen && !isMobile" class="word-detail-pane">
+        <WordListHeader
+          :word="selectedWord"
+          :show-expand="listCollapsed"
+          :can-copy="!!panelDetail?.markdown"
+          :copied="copied"
+          :has-previous="selectedIndex > 0"
+          :has-next="selectedIndex < sortedWords.length - 1"
+          @expand="restoreList"
+          @github="openSelectedOnGithub"
+          @copy="copySelectedMarkdown"
+          @previous="moveSelection(-1)"
+          @next="moveSelection(1)"
+          @close="closePanel"
+        />
+        <div
+          ref="detailPane"
+          class="word-detail-scroll"
+          :class="{ 'is-scrolling': scrolling.detail }"
+          @scroll.passive="showScrollThumb('detail')"
+        >
+          <p v-if="panelLoading" role="status">加载中……</p>
+          <div v-else-if="panelError" class="word-detail-error">
+            <p role="status">{{ panelError }}</p>
+            <button
+              type="button"
+              class="word-detail-retry"
+              @click="openDetail(selectedWord, selectedIndex)"
+            >
+              重试
+            </button>
+          </div>
+          <div v-else-if="panelDetail" class="wordCardContent" v-html="panelDetail.html"></div>
         </div>
-        <div class="word-detail-title">{{ selectedWord }}</div>
-        <p v-if="panelLoading" role="status">加载中……</p>
-        <div v-else-if="panelError" class="word-detail-error">
-          <p role="status">{{ panelError }}</p>
-          <button
-            type="button"
-            class="word-detail-retry"
-            @click="openDetail(selectedWord, selectedIndex)"
-          >
-            重试
-          </button>
-        </div>
-        <div v-else-if="panelDetail" class="wordCardContent" v-html="panelDetail.html"></div>
       </aside>
     </div>
   </div>
@@ -470,10 +573,18 @@ onUnmounted(() => {
 
 <style scoped lang="scss">
 .tn-word-list {
+  --word-row-height: max(28px, 1.75rem);
+  --word-row-gap: 4px;
+  --word-card-height-limit: calc(20 * var(--word-row-height) + 19 * var(--word-row-gap));
   padding: 12px 16px;
   border: 1px solid var(--tn-c-divider);
   border-radius: 8px;
   max-width: 920px;
+
+  &:focus-visible {
+    outline: 1px solid var(--tn-c-brand);
+    outline-offset: 2px;
+  }
 
   input[type='checkbox'] {
     appearance: none;
@@ -483,7 +594,7 @@ onUnmounted(() => {
     flex: none;
     width: 16px;
     height: 16px;
-    margin: 0 8px;
+    margin: 0;
     border: 1px solid var(--tn-c-task-check-border);
     border-radius: 4px;
     background: var(--tn-c-task-check-bg);
@@ -509,43 +620,79 @@ onUnmounted(() => {
 
   a {
     text-decoration: none;
-    color: #4fc3f7;
+    color: var(--tn-c-link);
 
     &:hover {
       text-decoration: underline !important;
     }
 
     &.lineThrough {
-      color: #999;
+      color: var(--tn-c-text-2);
       text-decoration: line-through;
     }
   }
 
-  ol {
-    list-style: none;
+  .word-list-pane {
     margin: 0;
     padding-left: 0;
+    list-style: none;
 
-    li {
-      display: flex;
+    > li {
+      display: grid;
+      grid-template-columns: var(--word-index-width) 16px minmax(0, 1fr);
       align-items: center;
-      margin-bottom: 8px;
-      border-radius: 4px;
+      column-gap: 8px;
+      box-sizing: border-box;
+      block-size: var(--word-row-height);
+      margin: 0;
+      padding: 2px 8px;
+      border-radius: 6px;
+
+      & + li {
+        margin-block-start: var(--word-row-gap);
+      }
 
       &.pronounced,
       &.selected {
-        background-color: rgba(255, 255, 0, 0.1);
+        background-color: color-mix(in srgb, var(--tn-c-selection) 70%, transparent);
+
+        a:not(.lineThrough) {
+          color: var(--tn-c-text);
+        }
+
+        input:not(:checked) {
+          border-color: color-mix(in srgb, var(--tn-c-task-check-border) 52%, var(--tn-c-text-2));
+        }
       }
     }
   }
 
+  .word-label {
+    min-width: 0;
+
+    a {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+  }
+
   .index {
-    margin-right: 10px;
-    color: #aaa;
+    color: var(--tn-c-text-2);
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+    white-space: nowrap;
   }
 }
 
+.tn-word-list:not(.word-list-mobile) :is(.word-list-live, .word-list-skeleton) {
+  // Both panes share the taller intrinsic height, capped identically with or without a card.
+  max-block-size: var(--word-card-height-limit);
+}
+
 .word-list-live {
+  --word-splitter-width: 14px;
   display: flex;
   align-items: stretch;
   min-width: 0;
@@ -554,54 +701,102 @@ onUnmounted(() => {
 .word-list-pane {
   flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden auto;
 }
 
 .tn-word-list.split .word-list-pane {
   flex: 0 0 auto;
-  overflow: auto;
-  max-height: 70vh;
+  max-width: calc(100% - min(var(--word-detail-min-width), 50%) - var(--word-splitter-width));
+  padding-inline-end: 4px;
 }
 
 .word-list-splitter {
-  flex: 0 0 8px;
-  margin: 0 4px;
+  position: relative;
+  flex: 0 0 var(--word-splitter-width);
   cursor: col-resize;
-  border-radius: 4px;
-  background: var(--tn-c-divider);
+  touch-action: none;
+
+  // A hairline divider, not a second thumb next to the list's scrollbar.
+  &::after {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 50%;
+    width: 1px;
+    background: var(--tn-c-divider);
+    content: '';
+  }
+
+  &:hover::after,
+  &:active::after {
+    background: var(--tn-c-brand);
+  }
+}
+
+.is-snapping .word-list-pane {
+  opacity: 0.55;
+}
+
+.word-snap-hint {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 40px;
+  inset-inline-start: 100%;
+  padding: 4px 8px;
+  border: 1px solid var(--tn-c-divider);
+  border-radius: 6px;
+  background: var(--tn-c-bg-elv);
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
 }
 
 .word-detail-pane {
-  position: relative;
-  flex: 1 1 280px;
-  min-width: 240px;
-  max-height: 70vh;
-  overflow: auto;
-  padding: 8px 8px 8px 12px;
-  border-left: 1px solid var(--tn-c-divider);
-}
-
-.word-detail-tools {
   display: flex;
-  align-items: center;
-  gap: 2px;
-  margin-bottom: 8px;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  container: word-detail / inline-size;
 }
 
-.word-detail-title {
-  font-weight: 700;
-  margin-bottom: 8px;
+.word-detail-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px;
+  overflow-wrap: anywhere;
+}
+
+:is(.word-list-pane, .word-detail-scroll) {
+  --word-scroll-thumb: color-mix(in srgb, var(--tn-c-text-2) 65%, transparent);
+  // Keep the native scroll area and its width stable, even in Desk with custom global thumbs.
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+
+  &.is-scrolling {
+    scrollbar-color: var(--word-scroll-thumb) transparent;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    background-color: transparent;
+  }
+
+  &.is-scrolling::-webkit-scrollbar-thumb {
+    background-color: var(--word-scroll-thumb);
+  }
 }
 
 .word-list-skeleton {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--word-row-gap);
+  overflow: hidden;
 }
 
 .skeleton-row {
   display: flex;
+  flex: 0 0 var(--word-row-height);
   align-items: center;
-  min-height: 24px;
 }
 
 .skeleton-index,
@@ -629,30 +824,6 @@ onUnmounted(() => {
   height: 12px;
 }
 
-.cardTool {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--tn-c-text-2);
-  cursor: pointer;
-
-  &:hover {
-    background: var(--tn-c-hover);
-    color: var(--tn-c-text);
-  }
-
-  &:disabled {
-    opacity: 0.45;
-    cursor: default;
-  }
-}
-
 .word-detail-retry {
   padding: 4px 10px;
   border: 1px solid var(--tn-c-divider);
@@ -661,19 +832,6 @@ onUnmounted(() => {
   color: var(--tn-c-text);
   font: inherit;
   cursor: pointer;
-}
-
-.closeBtn {
-  margin-left: auto;
-  background: none;
-  border: none;
-  font-size: 16px;
-  cursor: pointer;
-  color: var(--tn-c-text-2);
-
-  &:hover {
-    color: var(--tn-c-text);
-  }
 }
 
 .wordCardContent {

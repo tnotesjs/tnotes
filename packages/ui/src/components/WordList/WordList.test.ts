@@ -262,7 +262,7 @@ describe('WordList split pane', () => {
     expect(host.querySelector('.word-detail-pane')).not.toBeNull()
     expect(host.querySelector('.word-detail-title')?.textContent).toBe('cancel')
     expect(host.querySelector('.word-list-splitter')).not.toBeNull()
-    expect(host.querySelector('[aria-label="复制 Markdown"]')).not.toBeNull()
+    expect(host.querySelector('[aria-label="复制词条 Markdown"]')).not.toBeNull()
     expect(host.querySelector('[aria-label="在 GitHub 打开"]')).not.toBeNull()
 
     links[1]!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
@@ -275,6 +275,101 @@ describe('WordList split pane', () => {
     host.querySelector<HTMLButtonElement>('[aria-label="关闭详情"]')!.click()
     await nextTick()
     expect(host.querySelector('.word-detail-pane')).toBeNull()
+  })
+
+  it('only shows each pane’s scroll thumb during that pane’s scroll activity', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: true, text: async () => '- cancel definition' }))
+    )
+    const host = await mount(['cancel'], undefined, { features: WORD_LIST_FEATURES_FULL })
+    await openWordDetail(host)
+    const list = host.querySelector('.word-list-pane')!
+    const detail = host.querySelector('.word-detail-scroll')!
+    expect(host.querySelectorAll('.is-scrolling')).toHaveLength(0)
+
+    list.dispatchEvent(new Event('scroll'))
+    await nextTick()
+    expect(list.classList.contains('is-scrolling')).toBe(true)
+    expect(detail.classList.contains('is-scrolling')).toBe(false)
+
+    vi.advanceTimersByTime(300)
+    detail.dispatchEvent(new Event('scroll'))
+    vi.advanceTimersByTime(300)
+    await nextTick()
+    expect(list.classList.contains('is-scrolling')).toBe(false)
+    expect(detail.classList.contains('is-scrolling')).toBe(true)
+
+    host.querySelector<HTMLButtonElement>('[aria-label="关闭详情"]')!.click()
+    await openWordDetail(host)
+    expect(host.querySelectorAll('.is-scrolling')).toHaveLength(0)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('copies Markdown with the same resolved image addresses that the card previews', async () => {
+    const writeText = vi.fn(async () => undefined)
+    vi.stubGlobal('navigator', { userAgent: 'Desktop', clipboard: { writeText } })
+    const source =
+      '![relative](./those.webp "caption")\n\n![absolute](https://img.example.test/card.webp)\n\n- those\n'
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: true, text: async () => source }))
+    )
+    const host = await mount(['those'], undefined, { features: WORD_LIST_FEATURES_FULL })
+    await openWordDetail(host)
+    host.querySelector<HTMLButtonElement>('[aria-label="复制词条 Markdown"]')!.click()
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(
+      source.replace(
+        './those.webp',
+        'https://raw.githubusercontent.com/tnotesjs/en-words/refs/heads/main/those.webp'
+      )
+    )
+  })
+
+  it('navigates by row, including duplicate words, only in the focused WordList', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: true, text: async () => '- definition' }))
+    )
+    const first = await mount(['to', 'have', 'to'], undefined, {
+      features: WORD_LIST_FEATURES_FULL
+    })
+    const second = await mount(['one', 'two'], undefined, { features: WORD_LIST_FEATURES_FULL })
+    await openWordDetail(first)
+    await openWordDetail(second)
+    const firstRoot = first.querySelector<HTMLElement>('.tn-word-list')!
+    const secondRoot = second.querySelector<HTMLElement>('.tn-word-list')!
+    const selected = (host: HTMLElement) => host.querySelector('.selected .index')?.textContent
+    async function press(root: HTMLElement, key: string) {
+      root.focus()
+      root.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+      await nextTick()
+    }
+
+    await press(firstRoot, 'ArrowRight')
+    expect(selected(first)).toBe('2.')
+    await press(firstRoot, 'ArrowDown')
+    expect(selected(first)).toBe('3.')
+    expect(first.querySelector('.word-detail-title')?.textContent).toBe('to')
+    expect(first.querySelector<HTMLButtonElement>('[aria-label="下一词"]')?.disabled).toBe(true)
+    await press(firstRoot, 'ArrowDown')
+    expect(selected(first)).toBe('3.')
+    expect(selected(second)).toBe('1.')
+
+    await press(secondRoot, 'ArrowRight')
+    expect(selected(first)).toBe('3.')
+    expect(selected(second)).toBe('2.')
+    await press(secondRoot, 'ArrowUp')
+    await press(secondRoot, 'ArrowLeft')
+    expect(selected(second)).toBe('1.')
+    expect(second.querySelector<HTMLButtonElement>('[aria-label="上一词"]')?.disabled).toBe(true)
+
+    const outside = document.createElement('button')
+    document.body.append(outside)
+    await press(outside, 'ArrowRight')
+    expect(selected(first)).toBe('3.')
+    expect(selected(second)).toBe('1.')
   })
 
   it('手机端点击单词直接打开 GitHub 链接', async () => {

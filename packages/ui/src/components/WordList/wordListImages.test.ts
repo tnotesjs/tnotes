@@ -78,6 +78,26 @@ describe('rewriteWordMarkdownImages', () => {
     expect(rewriteWordMarkdownImages("<img src='cancel.webp'>", CANCEL_FILE)).toBe(
       `<img src='${CANCEL_IMAGE}'>`
     )
+    expect(
+      rewriteWordMarkdownImages(
+        `<img data-src="./untouched.webp" alt="src='untouched' >" SRC = './cancel.webp'>`,
+        CANCEL_FILE
+      )
+    ).toBe(`<img data-src="./untouched.webp" alt="src='untouched' >" SRC = '${CANCEL_IMAGE}'>`)
+  })
+
+  it('changes only actual image destinations, preserving code examples and line endings', () => {
+    const markdown = [
+      '```md',
+      '![](./example.webp)',
+      '```',
+      '`<img src="./example.webp">`',
+      '\\![](./example.webp)',
+      '- ![the [word]](./cancel.webp "caption")'
+    ].join('\r\n')
+    expect(rewriteWordMarkdownImages(markdown, CANCEL_FILE)).toBe(
+      markdown.replace('./cancel.webp', CANCEL_IMAGE)
+    )
   })
 
   it('leaves absolute CDN URLs, protocol-relative URLs, and data URLs intact', () => {

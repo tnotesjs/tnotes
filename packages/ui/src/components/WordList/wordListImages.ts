@@ -2,8 +2,8 @@
  * Rewrite relative image URLs in en-words markdown so they resolve against the
  * word file's raw URL rather than the current note page.
  *
- * WordList injects `marked.parse()` HTML into the note page, so `./cancel.webp`
- * would otherwise request `{note-origin}/cancel.webp`.
+ * WordList uses the result for both rendering and copying, so `./cancel.webp`
+ * never resolves against the current or pasted-into note.
  */
 
 const SCHEME_OR_PROTOCOL_RELATIVE = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i
@@ -26,25 +26,37 @@ export function resolveWordImageSrc(src: string, wordFileUrl: string): string {
 }
 
 function rewriteHtmlImgSrc(markdown: string, wordFileUrl: string): string {
-  return markdown.replace(/<img\b[^>]*>/gi, (tag) =>
-    tag.replace(/\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i, (attr, dbl, sgl, bare) => {
-      const raw = (dbl ?? sgl ?? bare) as string
-      const rewritten = resolveWordImageSrc(raw, wordFileUrl)
-      if (rewritten === raw) return attr
-      if (dbl !== undefined) return `src="${rewritten}"`
-      if (sgl !== undefined) return `src='${rewritten}'`
-      return `src=${rewritten}`
-    })
+  return markdown.replace(/<img\b(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi, (tag) =>
+    tag.replace(
+      /(\s+[\w:-]+\s*=\s*)(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g,
+      (attr, prefix: string, dbl, sgl, bare) => {
+        if (!/^\s+src\s*=/i.test(prefix)) return attr
+        const raw = (dbl ?? sgl ?? bare) as string
+        const rewritten = resolveWordImageSrc(raw, wordFileUrl)
+        if (rewritten === raw) return attr
+        if (dbl !== undefined) return `${prefix}"${rewritten}"`
+        if (sgl !== undefined) return `${prefix}'${rewritten}'`
+        return `${prefix}${rewritten}`
+      }
+    )
   )
 }
 
+function isEscaped(source: string, index: number): boolean {
+  let backslashes = 0
+  for (let i = index - 1; source[i] === '\\'; i--) backslashes++
+  return backslashes % 2 !== 0
+}
+
 function findClosingBracket(source: string, openIndex: number): number {
+  let depth = 1
   for (let i = openIndex + 1; i < source.length; i++) {
     if (source[i] === '\\') {
       i++
       continue
     }
-    if (source[i] === ']') return i
+    if (source[i] === '[') depth++
+    if (source[i] === ']' && --depth === 0) return i
   }
   return -1
 }
@@ -66,7 +78,11 @@ function parseMarkdownDestination(
     urlEnd = close
     i = close + 1
   } else {
-    while (i < source.length && source[i] !== ')' && !/\s/.test(source[i]!)) i++
+    let depth = 0
+    for (; i < source.length && !/\s/.test(source[i]!); i++) {
+      if (source[i] === '(') depth++
+      if (source[i] === ')' && depth-- === 0) break
+    }
     urlEnd = i
   }
 
@@ -90,6 +106,11 @@ function rewriteMarkdownImages(markdown: string, wordFileUrl: string): string {
       break
     }
     out += markdown.slice(i, start)
+    if (isEscaped(markdown, start)) {
+      out += markdown[start]
+      i = start + 1
+      continue
+    }
     const altEnd = findClosingBracket(markdown, start + 1)
     if (altEnd < 0 || markdown[altEnd + 1] !== '(') {
       out += markdown[start]
@@ -114,5 +135,35 @@ function rewriteMarkdownImages(markdown: string, wordFileUrl: string): string {
  * relative to `wordFileUrl` (the fetched `{slug}.md` raw URL).
  */
 export function rewriteWordMarkdownImages(markdown: string, wordFileUrl: string): string {
-  return rewriteMarkdownImages(rewriteHtmlImgSrc(markdown, wordFileUrl), wordFileUrl)
+  // Keep literal image examples in fenced and inline code intact when copying the source.
+  const codeStarts = /^ {0,3}(`{3,}|~{3,})[^\r\n]*(?:\r?\n|$)|`+/gm
+  const rewrite = (source: string): string =>
+    rewriteMarkdownImages(rewriteHtmlImgSrc(source, wordFileUrl), wordFileUrl)
+  let from = 0
+  let result = ''
+  for (let match = codeStarts.exec(markdown); match; match = codeStarts.exec(markdown)) {
+    const start = match.index
+    if (isEscaped(markdown, start)) continue
+    const fence = match[1]
+    let end = -1
+    if (fence) {
+      const closing = new RegExp(`^ {0,3}${fence[0]}{${fence.length},}[ \\t]*\\r?$`, 'gm')
+      closing.lastIndex = codeStarts.lastIndex
+      end = closing.exec(markdown) ? closing.lastIndex : markdown.length
+    } else {
+      const closing = /`+/g
+      closing.lastIndex = codeStarts.lastIndex
+      for (let run = closing.exec(markdown); run; run = closing.exec(markdown)) {
+        if (/\r?\n[ \t]*\r?\n/.test(markdown.slice(codeStarts.lastIndex, run.index))) break
+        if (run[0].length === match[0].length) {
+          end = closing.lastIndex
+          break
+        }
+      }
+    }
+    if (end < 0) continue
+    result += rewrite(markdown.slice(from, start)) + markdown.slice(start, end)
+    from = codeStarts.lastIndex = end
+  }
+  return result + rewrite(markdown.slice(from))
 }

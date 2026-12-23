@@ -1,6 +1,6 @@
 {
   "name": "desk",
-  "version": "0.17.19",
+  "version": "0.17.20",
   "description": "TNotes Desk — multi knowledge-base desktop client",
   "main": "./out/main/index.js",
   "author": "tnotesjs",
@@ -16,6 +16,7 @@
     "typecheck": "pnpm run typecheck:node && pnpm run typecheck:web",
     "start": "env -u ELECTRON_RUN_AS_NODE electron-vite preview",
     "dev": "env -u ELECTRON_RUN_AS_NODE electron-vite dev",
+    "dev:word-list-acceptance": "node scripts/dev-word-list-acceptance.mjs",
     "build": "pnpm run typecheck && electron-vite build",
     "postinstall": "node scripts/fix-node-pty-exec-bits.mjs && electron-builder install-app-deps",
     "build:unpack": "pnpm run build && electron-builder --dir",
