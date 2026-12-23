@@ -104,7 +104,7 @@ export interface KbConfig {
    * as the kb home and does not follow this field.
    */
   home?: string
-  /** kb-level comments switch (giscus). */
+  /** kb-level comments switch (giscus). Omitted or true shows comments; false hides them. */
   discussions?: boolean
   /**
    * Auto commit+push convention for this repo (Desk)。随仓库走，协作者/CI 一致。

@@ -226,6 +226,35 @@ describe('static site build', () => {
     expect(fs.readFileSync(dist('404.html'), 'utf8')).not.toContain('class="tn-discussions"')
   })
 
+  it('discussions 为 false 时笔记页不挂评论块', async () => {
+    const closedRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'tnotes-ssg-discussions-off-'))
+    try {
+      const writeClosed = (relativePath: string, content: string) => {
+        const filename = path.join(closedRoot, relativePath)
+        fs.mkdirSync(path.dirname(filename), { recursive: true })
+        fs.writeFileSync(filename, content)
+      }
+      writeClosed(
+        'tnotes.json',
+        JSON.stringify({ title: 'Closed', discussions: false }, null, 2)
+      )
+      writeClosed('TOC.md', '- [ ] 0001. 第一篇\n')
+      writeClosed(
+        'notes/0001. 第一篇.md',
+        `---
+id: 00000000-0000-4000-8000-000000000099
+---
+# 第一篇
+`
+      )
+      await buildSite(closedRoot)
+      const html = fs.readFileSync(path.join(closedRoot, '.tnotes/dist/notes/1.html'), 'utf8')
+      expect(html).not.toContain('class="tn-discussions"')
+    } finally {
+      fs.rmSync(closedRoot, { recursive: true, force: true })
+    }
+  }, 120_000)
+
   it('每页都带上 kb 声明的站标', () => {
     // The kb declares a local icon. Remote http(s) URLs are not site icons.
     // Every page needs the rebased href or the tab falls back to a blank favicon.

@@ -151,7 +151,8 @@ export async function toSettingsDto(
     pushRunUpdateBefore: config.push?.runUpdateBefore !== false,
     headingNumberMaxDepth: config.headingNumberMaxDepth ?? null,
     lineBreaks: lineBreakModeOf(handle.snapshot),
-    lineBreakImpact: await countLineBreakSensitiveNotes(handle)
+    lineBreakImpact: await countLineBreakSensitiveNotes(handle),
+    discussionsEnabled: config.discussions !== false
   }
 }
 

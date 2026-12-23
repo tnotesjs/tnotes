@@ -143,7 +143,7 @@
             </a>
           </div>
         </nav>
-        <Discussions v-if="page.noteId" :id="page.noteId" :key="page.noteId" />
+        <Discussions v-if="site.discussions && page.noteId" :id="page.noteId" :key="page.noteId" />
       </main>
       <aside :inert="mobileOpen" v-if="outlineHeadings.length" class="tn-site-outline">
         <strong>本页目录</strong>

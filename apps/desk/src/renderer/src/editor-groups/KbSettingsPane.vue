@@ -44,7 +44,8 @@ const draft = reactive({
   autoPushIdleMinutes: 5,
   pushRunUpdateBefore: true,
   headingNumberMaxDepth: null as number | null,
-  visualLineBreaks: false
+  visualLineBreaks: false,
+  discussionsEnabled: true
 })
 
 const pendingIcon = ref<PendingIcon | null>(null)
@@ -121,6 +122,7 @@ function formSnapshot(): string {
     pushRunUpdateBefore: draft.pushRunUpdateBefore,
     headingNumberMaxDepth: draft.headingNumberMaxDepth,
     visualLineBreaks: draft.visualLineBreaks,
+    discussionsEnabled: draft.discussionsEnabled,
     pending: pendingIcon.value
       ? pendingIcon.value.kind === 'file'
         ? { kind: 'file', fileName: pendingIcon.value.fileName }
@@ -152,6 +154,7 @@ function applyLoaded(settings: KnowledgeBaseSettingsDto): void {
   draft.pushRunUpdateBefore = settings.pushRunUpdateBefore !== false
   draft.headingNumberMaxDepth = settings.headingNumberMaxDepth
   draft.visualLineBreaks = settings.lineBreaks === 'visual'
+  draft.discussionsEnabled = settings.discussionsEnabled
   pendingIcon.value = null
   baseline.value = formSnapshot()
   syncDirty()
@@ -245,7 +248,8 @@ async function persistSettings(): Promise<void> {
           : null,
         pushRunUpdateBefore: draft.pushRunUpdateBefore,
         headingNumberMaxDepth: draft.headingNumberMaxDepth,
-        lineBreaks: draft.visualLineBreaks ? 'visual' : 'commonmark'
+        lineBreaks: draft.visualLineBreaks ? 'visual' : 'commonmark',
+        discussionsEnabled: draft.discussionsEnabled
       })
     )
 
@@ -463,6 +467,10 @@ onUnmounted(() => {
         <label class="switch-field">
           <input v-model="draft.pushRunUpdateBefore" type="checkbox" />
           <span>推送前自动 update（写入 tnotes.json → push.runUpdateBefore，默认开启）</span>
+        </label>
+        <label class="switch-field">
+          <input v-model="draft.discussionsEnabled" type="checkbox" />
+          <span>启用评论（写入 tnotes.json → discussions，默认开启）</span>
         </label>
         <div class="line-breaks-field">
           <label class="switch-field">

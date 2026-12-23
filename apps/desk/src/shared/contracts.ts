@@ -300,6 +300,8 @@ export interface KnowledgeBaseSettingsDto {
   lineBreaks: LineBreakMode
   /** 切到另一种换行方式后渲染会变的笔记数。 */
   lineBreakImpact: number
+  /** 库级评论开关；缺省或 true 为开启。 */
+  discussionsEnabled: boolean
 }
 
 export interface KnowledgeBaseSettingsWriteRequest {
@@ -316,6 +318,7 @@ export interface KnowledgeBaseSettingsWriteRequest {
   pushRunUpdateBefore?: boolean | null
   headingNumberMaxDepth?: number | null
   lineBreaks?: LineBreakMode
+  discussionsEnabled: boolean
 }
 
 export interface KnowledgeBaseCreateRequest {

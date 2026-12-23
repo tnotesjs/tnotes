@@ -7,7 +7,8 @@ const base = {
   name: 'TNotes.test',
   title: '测试',
   port: 9193,
-  statsEnabled: false
+  statsEnabled: false,
+  discussionsEnabled: true
 }
 
 describe('知识库配置写入 schema', () => {
@@ -17,13 +18,15 @@ describe('知识库配置写入 schema', () => {
       autoPush: { enabled: true, idleMinutes: 5 },
       pushRunUpdateBefore: false,
       headingNumberMaxDepth: 3,
-      lineBreaks: 'visual'
+      lineBreaks: 'visual',
+      discussionsEnabled: false
     })
     expect(parsed).toMatchObject({
       autoPush: { enabled: true, idleMinutes: 5 },
       pushRunUpdateBefore: false,
       headingNumberMaxDepth: 3,
-      lineBreaks: 'visual'
+      lineBreaks: 'visual',
+      discussionsEnabled: false
     })
   })
 

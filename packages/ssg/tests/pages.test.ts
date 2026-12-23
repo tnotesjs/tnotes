@@ -71,3 +71,16 @@ describe('collectSite home page', () => {
     expect(site.sidebar[0]).toEqual({ text: HOME_SIDEBAR_TEXT, link: '/' })
   })
 })
+
+describe('resolveConfig discussions', () => {
+  it('缺省或 true 时开启评论，只有 false 才关闭', async () => {
+    fixture()
+    expect((await resolveConfig(root)).discussions).toBe(true)
+
+    fixture({}, { discussions: true })
+    expect((await resolveConfig(root)).discussions).toBe(true)
+
+    fixture({}, { discussions: false })
+    expect((await resolveConfig(root)).discussions).toBe(false)
+  })
+})

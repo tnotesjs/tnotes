@@ -43,7 +43,7 @@ export async function resolveConfig(root = process.cwd()): Promise<ResolvedSsgCo
     kbId: typeof user.id === 'string' ? user.id : undefined,
     repositoryUrl: user.repositoryUrl,
     icon: user.icon,
-    discussions: user.discussions === true,
+    discussions: user.discussions !== false,
     ignoreDeadLinks: user.ignoreDeadLinks ?? false,
     head: user.head ?? [],
     theme: user.theme,

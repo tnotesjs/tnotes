@@ -352,7 +352,8 @@ export const knowledgeBaseSettingsWriteSchema = z.object({
     .optional(),
   pushRunUpdateBefore: z.boolean().nullable().optional(),
   headingNumberMaxDepth: z.number().int().min(1).max(6).nullable().optional(),
-  lineBreaks: z.enum(['commonmark', 'visual']).optional()
+  lineBreaks: z.enum(['commonmark', 'visual']).optional(),
+  discussionsEnabled: z.boolean()
 })
 
 export const knowledgeBaseIconWriteSchema = z.discriminatedUnion('kind', [

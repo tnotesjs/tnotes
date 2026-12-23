@@ -485,7 +485,8 @@ export class WorkspaceManager {
         : {}),
       ...(request.lineBreaks !== undefined
         ? { markdown: withLineBreaks(existing.markdown, request.lineBreaks) }
-        : {})
+        : {}),
+      discussions: request.discussionsEnabled
     })
     this.mutationEffects().markInternalWrites(handle.rootPath, result.changedFiles)
     handle.snapshot = await handle.workspace.scan()
