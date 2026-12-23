@@ -10,7 +10,7 @@ export default defineConfig([
     external: ['vue', '@tnotesjs/ui']
   },
   {
-    entry: ['src/cli.ts'],
+    entry: { cli: 'src/bin.ts' },
     format: ['esm'],
     dts: false,
     banner: { js: '#!/usr/bin/env node' },

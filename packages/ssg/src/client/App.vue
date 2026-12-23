@@ -145,16 +145,32 @@
         </nav>
         <Discussions v-if="site.discussions && page.noteId" :id="page.noteId" :key="page.noteId" />
       </main>
-      <aside :inert="mobileOpen" v-if="outlineHeadings.length" class="tn-site-outline">
-        <strong>本页目录</strong>
+      <nav
+        v-if="visibleOutlineRows.length"
+        :inert="mobileOpen"
+        class="tn-site-outline"
+        aria-label="本页目录"
+      >
+        <div class="tn-site-outline-header">
+          <strong>本页目录</strong>
+          <PageOutlineDepth
+            :depth="outlineDepth"
+            :max-depth="maxOutlineDepth"
+            @change="setOutlineDepth"
+          />
+        </div>
         <ul>
-          <li v-for="heading in outlineHeadings" :key="heading.id" :data-level="heading.level">
+          <li
+            v-for="{ heading, depth } in visibleOutlineRows"
+            :key="heading.id"
+            :style="{ '--outline-indent': depth - 1 }"
+          >
             <a :href="`#${heading.id}`" @click.prevent="jumpToHeading(heading.id)">{{
               heading.text
             }}</a>
           </li>
         </ul>
-      </aside>
+      </nav>
     </div>
 
     <div v-if="searchOpen" class="tn-search-mask" @click.self="searchOpen = false">
@@ -220,6 +236,7 @@ import MiniSearch from 'minisearch'
 import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { ContributionHeatmap } from '@tnotesjs/ui'
 import ImagePreview from '@tnotesjs/ui/image-preview'
+import { PageOutlineDepth, usePageOutline } from '@tnotesjs/ui/page-outline'
 import site from 'virtual:tnotes-site'
 
 import { setupHeadingFolds } from './headingFolds'
@@ -235,7 +252,7 @@ import SidebarNav from './components/SidebarNav.vue'
 import SiteIcon from './components/SiteIcon.vue'
 import { canonicalNoteRoute, parseNoteSlug } from './noteRoute'
 import { normalizeSearchTerm, tokenizeSearch } from './search'
-import type { PageData, PageHeading } from '../types'
+import type { PageData } from '../types'
 
 const props = defineProps<{
   route: string
@@ -312,7 +329,12 @@ const activeRoute = computed(() => {
 const activeNoteIndex = computed(() => noteNumber(activeRoute.value))
 const pager = computed(() => prevNextNotes(site.sidebar, activeRoute.value))
 
-const outlineHeadings = computed<PageHeading[]>(() => page.value.headings)
+const {
+  depth: outlineDepth,
+  maxDepth: maxOutlineDepth,
+  visibleRows: visibleOutlineRows,
+  setDepth: setOutlineDepth
+} = usePageOutline(() => page.value.headings, `tnotes-site:page-outline-depth:${site.base}`)
 
 const searchOpen = ref(false)
 const searching = ref(false)

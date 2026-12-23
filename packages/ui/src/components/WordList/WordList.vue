@@ -91,17 +91,19 @@ const reset = () => {
   hideContextMenu()
 }
 
-const wordCache = ref({})
-const wordMarkdown = ref({})
-const failedWords = ref({})
+const wordCache = new Map()
+const pendingWords = new Map()
 
 const panelOpen = ref(false)
 const selectedWord = ref('')
 const selectedIndex = ref(-1)
-const panelContent = ref('')
+const panelDetail = ref(null)
+const panelError = ref('')
 const panelLoading = ref(false)
 const listWidth = ref(280)
 const rootEl = ref(null)
+const detailPane = ref(null)
+let selection = 0
 
 const contextMenuVisible = ref(false)
 const contextMenuX = ref(0)
@@ -117,23 +119,21 @@ function wordGithubUrl(word) {
 }
 
 async function ensureWord(word) {
-  if (wordCache.value[word]) return
   const url = `${props.wordsRawBaseUrl}${wordSlug(word)}.md`
-  try {
-    const res = await fetch(url)
-    if (res.ok) {
-      const text = await res.text()
-      wordMarkdown.value[word] = text
-      wordCache.value[word] = marked.parse(rewriteWordMarkdownImages(text, url))
-    } else {
-      wordCache.value[word] = `<em>无法加载单词内容</em>`
-      failedWords.value[word] = true
-    }
-  } catch (err) {
-    console.error(err)
-    wordCache.value[word] = `<em>加载失败</em>`
-    failedWords.value[word] = true
-  }
+  if (wordCache.has(url)) return wordCache.get(url)
+  if (pendingWords.has(url)) return pendingWords.get(url)
+
+  const request = (async () => {
+    const response = await fetch(url)
+    if (!response.ok) throw new Error(`Word request failed: ${response.status}`)
+    const markdown = await response.text()
+    const html = await marked.parse(rewriteWordMarkdownImages(markdown, url))
+    const detail = { markdown, html }
+    wordCache.set(url, detail)
+    return detail
+  })().finally(() => pendingWords.delete(url))
+  pendingWords.set(url, request)
+  return request
 }
 
 const copied = ref(false)
@@ -141,8 +141,9 @@ let copiedTimer = null
 
 async function copySelectedMarkdown(event) {
   event.stopPropagation()
-  const markdown = wordMarkdown.value[selectedWord.value]
+  const markdown = panelDetail.value?.markdown
   if (!markdown) return
+  const current = selection
   try {
     await navigator.clipboard.writeText(markdown)
   } catch {
@@ -156,6 +157,7 @@ async function copySelectedMarkdown(event) {
     document.execCommand('copy')
     field.remove()
   }
+  if (current !== selection) return
   copied.value = true
   clearTimeout(copiedTimer)
   copiedTimer = setTimeout(() => {
@@ -171,24 +173,28 @@ function openSelectedOnGithub(event) {
 
 async function openDetail(word, index) {
   if (!features.value.enableCards || !features.value.enableWordData) return
+  const current = ++selection
   selectedWord.value = word
   selectedIndex.value = index
   panelOpen.value = true
   copied.value = false
-  if (wordCache.value[word]) {
-    panelContent.value = wordCache.value[word]
-    panelLoading.value = false
-    return
-  }
+  clearTimeout(copiedTimer)
+  if (detailPane.value) detailPane.value.scrollTop = 0
+  panelDetail.value = null
+  panelError.value = ''
   panelLoading.value = true
-  panelContent.value = '<em>加载中……</em>'
-  await ensureWord(word)
-  if (selectedWord.value !== word) return
-  panelContent.value = wordCache.value[word] || `<em>加载失败</em>`
-  panelLoading.value = false
+  try {
+    const detail = await ensureWord(word)
+    if (current === selection) panelDetail.value = detail
+  } catch {
+    if (current === selection) panelError.value = '无法加载单词内容'
+  } finally {
+    if (current === selection) panelLoading.value = false
+  }
 }
 
 function closePanel() {
+  selection += 1
   panelOpen.value = false
 }
 
@@ -200,19 +206,6 @@ function onWordClick(event, word, index) {
     return
   }
   void openDetail(word, index)
-}
-
-const preloadWords = async () => {
-  if (!features.value.enableWordData) return
-  const wordsToPreload = [...new Set(sortedWords.value)]
-  if (!wordsToPreload.length) return
-
-  for (let i = 0; i < wordsToPreload.length; i++) {
-    const word = wordsToPreload[i]
-    if (wordCache.value[word]) continue
-    await ensureWord(word)
-    await new Promise((resolve) => setTimeout(resolve, 200))
-  }
 }
 
 const showContextMenu = (e, word) => {
@@ -318,8 +311,6 @@ onMounted(() => {
   loadCheckedStates()
   ready.value = true
 
-  if (!isMobile.value && features.value.enableWordData) preloadWords()
-
   if (typeof document !== 'undefined') {
     document.body.addEventListener('click', hideContextMenu)
   }
@@ -331,6 +322,7 @@ watch(
 )
 
 onUnmounted(() => {
+  selection += 1
   clearTimeout(copiedTimer)
   stopSplitDrag()
   if (typeof document !== 'undefined') {
@@ -357,7 +349,7 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <div v-else class="word-list-live">
+    <div v-else class="word-list-live" @mousedown.stop>
       <ol
         class="word-list-pane"
         :style="panelOpen && !isMobile ? { width: listWidth + 'px' } : null"
@@ -380,12 +372,9 @@ onUnmounted(() => {
           <label :for="`wl-${index}-${word}`">
             <a
               :href="wordGithubUrl(word)"
-              :class="{
-                lineThrough: checkedStates[word],
-                textRed: failedWords[word]
-              }"
+              :class="{ lineThrough: checkedStates[word] }"
               @contextmenu="(e) => showContextMenu(e, word)"
-              @click.ctrl.exact="(e) => handlePronounce(word)"
+              @click.ctrl.exact.prevent="handlePronounce(word)"
               @click="(e) => onWordClick(e, word, index)"
             >
               {{ word }}
@@ -403,7 +392,7 @@ onUnmounted(() => {
         @mousedown="startSplitDrag"
       ></div>
 
-      <aside v-if="panelOpen && !isMobile" class="word-detail-pane">
+      <aside v-if="panelOpen && !isMobile" ref="detailPane" class="word-detail-pane">
         <div class="word-detail-tools">
           <button
             type="button"
@@ -422,6 +411,7 @@ onUnmounted(() => {
           <button
             type="button"
             class="cardTool"
+            :disabled="!panelDetail?.markdown"
             :aria-label="copied ? '已复制' : '复制 Markdown'"
             :title="copied ? '已复制' : '复制 Markdown'"
             @click="copySelectedMarkdown"
@@ -450,7 +440,18 @@ onUnmounted(() => {
           </button>
         </div>
         <div class="word-detail-title">{{ selectedWord }}</div>
-        <div class="wordCardContent" v-html="panelContent"></div>
+        <p v-if="panelLoading" role="status">加载中……</p>
+        <div v-else-if="panelError" class="word-detail-error">
+          <p role="status">{{ panelError }}</p>
+          <button
+            type="button"
+            class="word-detail-retry"
+            @click="openDetail(selectedWord, selectedIndex)"
+          >
+            重试
+          </button>
+        </div>
+        <div v-else-if="panelDetail" class="wordCardContent" v-html="panelDetail.html"></div>
       </aside>
     </div>
   </div>
@@ -517,10 +518,6 @@ onUnmounted(() => {
     &.lineThrough {
       color: #999;
       text-decoration: line-through;
-    }
-
-    &.textRed {
-      color: #f40 !important;
     }
   }
 
@@ -649,6 +646,21 @@ onUnmounted(() => {
     background: var(--tn-c-hover);
     color: var(--tn-c-text);
   }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+}
+
+.word-detail-retry {
+  padding: 4px 10px;
+  border: 1px solid var(--tn-c-divider);
+  border-radius: 4px;
+  background: var(--tn-c-bg-soft);
+  color: var(--tn-c-text);
+  font: inherit;
+  cursor: pointer;
 }
 
 .closeBtn {

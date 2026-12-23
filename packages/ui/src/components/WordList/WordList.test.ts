@@ -1,11 +1,13 @@
 /** @vitest-environment happy-dom */
 
-import { createApp, h, nextTick } from 'vue'
+import { createApp, h, nextTick, type App } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import WordList from './WordList.vue'
 import { WORD_LIST_FEATURES_FULL, WORD_LIST_FEATURES_STATIC } from './wordListFeatures'
 import { deskWordListStorageScope, wordListStorageKey } from './wordListStorage'
+
+const apps: App[] = []
 
 async function mount(
   words: string[],
@@ -14,7 +16,7 @@ async function mount(
 ): Promise<HTMLElement> {
   const host = document.createElement('div')
   document.body.append(host)
-  createApp({
+  const app = createApp({
     render: () =>
       h(WordList, {
         words,
@@ -22,7 +24,9 @@ async function mount(
         ...(storageScope === undefined ? {} : { storageScope }),
         ...extraProps
       })
-  }).mount(host)
+  })
+  app.mount(host)
+  apps.push(app)
   await nextTick()
   return host
 }
@@ -37,6 +41,7 @@ async function toggle(host: HTMLElement, index: number): Promise<void> {
 }
 
 afterEach(() => {
+  for (const app of apps.splice(0)) app.unmount()
   document.body.innerHTML = ''
   localStorage.clear()
   vi.unstubAllGlobals()
@@ -99,8 +104,8 @@ describe('WordList', () => {
   })
 })
 
-async function openWordDetail(host: HTMLElement): Promise<void> {
-  const link = host.querySelector('a')!
+async function openWordDetail(host: HTMLElement, index = 0): Promise<void> {
+  const link = host.querySelectorAll('a')[index]!
   link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
   for (let i = 0; i < 6; i++) {
     await Promise.resolve()
@@ -172,6 +177,74 @@ describe('WordList relative images', () => {
 })
 
 describe('WordList split pane', () => {
+  it('keeps term presses inside the widget so the Desk editor does not open the link', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: true, text: async () => '- cancel definition' }))
+    )
+    const host = await mount(['cancel'], undefined, { features: WORD_LIST_FEATURES_FULL })
+    const hostPress = vi.fn()
+    host.addEventListener('mousedown', hostPress)
+    host.querySelector('a')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    expect(hostPress).not.toHaveBeenCalled()
+    await openWordDetail(host)
+    expect(host.querySelector('.word-detail-title')?.textContent).toBe('cancel')
+  })
+
+  it('only fetches the clicked term and caches a successful definition', async () => {
+    const fetch = vi.fn(async () => ({ ok: true, text: async () => '- definition of sake' }))
+    vi.stubGlobal('fetch', fetch)
+    const host = await mount(['cancel', 'sake'], undefined, { features: WORD_LIST_FEATURES_FULL })
+    expect(fetch).not.toHaveBeenCalled()
+
+    await openWordDetail(host, 1)
+    await vi.waitFor(() =>
+      expect(host.querySelector('.wordCardContent')?.textContent).toContain('definition of sake')
+    )
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      'https://raw.githubusercontent.com/tnotesjs/en-words/refs/heads/main/sake.md'
+    )
+
+    host.querySelector<HTMLButtonElement>('[aria-label="关闭详情"]')!.click()
+    await nextTick()
+    await openWordDetail(host, 1)
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('can retry a failed term request instead of caching a temporary failure', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce({ ok: false, status: 503 })
+      .mockResolvedValueOnce({ ok: true, text: async () => '- recovered definition' })
+    vi.stubGlobal('fetch', fetch)
+    const host = await mount(['cancel'], undefined, { features: WORD_LIST_FEATURES_FULL })
+    await openWordDetail(host)
+    expect(host.querySelector('.word-detail-error')?.textContent).toContain('无法加载单词内容')
+    host.querySelector<HTMLButtonElement>('.word-detail-retry')!.click()
+    await vi.waitFor(() =>
+      expect(host.querySelector('.wordCardContent')?.textContent).toContain('recovered definition')
+    )
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not replace the current term when an earlier request finishes late', async () => {
+    let finishFirst!: (response: { ok: boolean; text: () => Promise<string> }) => void
+    const fetch = vi
+      .fn()
+      .mockImplementationOnce(() => new Promise((resolve) => (finishFirst = resolve)))
+      .mockResolvedValueOnce({ ok: true, text: async () => '- sake definition' })
+    vi.stubGlobal('fetch', fetch)
+    const host = await mount(['cancel', 'sake'], undefined, { features: WORD_LIST_FEATURES_FULL })
+    await openWordDetail(host)
+    await openWordDetail(host, 1)
+    finishFirst({ ok: true, text: async () => '- cancel definition' })
+
+    await vi.waitFor(() =>
+      expect(host.querySelector('.wordCardContent')?.textContent).toContain('sake definition')
+    )
+    expect(host.querySelector('.word-detail-title')?.textContent).toBe('sake')
+  })
+
   it('点击单词后右侧显示详情，切换单词后面板立刻更新，关闭后右栏消失', async () => {
     vi.stubGlobal(
       'fetch',

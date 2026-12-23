@@ -1,6 +1,4 @@
-import path from 'node:path'
 import process from 'node:process'
-import { fileURLToPath } from 'node:url'
 
 import { isDevServerAlreadyRunningError } from './devLock'
 import { buildSite, createDevServer, previewSite } from './site'
@@ -16,10 +14,7 @@ function printUrls(server: { resolvedUrls: { local: string[]; network: string[] 
   for (const url of urls.network) console.log(`  ➜ Network: ${url}`)
 }
 
-export async function runSsgCli(
-  argv = process.argv.slice(2),
-  cwd = process.cwd()
-): Promise<void> {
+export async function runSsgCli(argv = process.argv.slice(2), cwd = process.cwd()): Promise<void> {
   const [command = 'dev', rootArg] = argv
   const root = rootArg || cwd
 
@@ -49,12 +44,4 @@ export async function runSsgCli(
     return
   }
   throw new Error(`Unknown command: ${command}. Use dev, build, or preview.`)
-}
-
-const entry = process.argv[1] ? path.resolve(process.argv[1]) : ''
-if (entry === fileURLToPath(import.meta.url)) {
-  runSsgCli().catch((error) => {
-    console.error(error)
-    process.exitCode = 1
-  })
 }

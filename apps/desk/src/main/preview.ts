@@ -90,9 +90,8 @@ export class PreviewManager {
     this.emit(state)
 
     try {
-      const { createDevServer, isDevServerAlreadyRunningError, resolveConfig } = await import(
-        '@tnotesjs/ssg'
-      )
+      const { createDevServer, isDevServerAlreadyRunningError, resolveConfig } =
+        await import('@tnotesjs/ssg')
       const config = await resolveConfig(repoDir)
       let server: PreviewServerLike | null = null
       let port = config.port

@@ -237,10 +237,7 @@ describe('static site build', () => {
         fs.mkdirSync(path.dirname(filename), { recursive: true })
         fs.writeFileSync(filename, content)
       }
-      writeClosed(
-        'tnotes.json',
-        JSON.stringify({ title: 'Closed', discussions: false }, null, 2)
-      )
+      writeClosed('tnotes.json', JSON.stringify({ title: 'Closed', discussions: false }, null, 2))
       writeClosed('TOC.md', '- [ ] 0001. 第一篇\n')
       writeClosed(
         'notes/0001. 第一篇.md',

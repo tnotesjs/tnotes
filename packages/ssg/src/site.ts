@@ -818,186 +818,189 @@ export async function createDevServer(
     await writeRuntimeEntries(config)
     const session = await createDevSession(config)
 
-  const server = await createViteServer({
-    root: config.cacheDir,
-    base: config.base,
-    publicDir: config.publicDir,
-    configFile: false,
-    appType: 'custom',
-    plugins: [
-      tnotesPlugin(config, session.store),
-      vuePlugin(),
-      {
-        name: 'tnotes-dev-html',
-        configureServer(vite) {
-          return () => {
-            vite.middlewares.use(
-              (
-                request: IncomingMessage,
-                response: ServerResponse,
-                next: (error?: unknown) => void
-              ) => {
-                void (async () => {
-                  try {
-                    const pathOnly = decodeURIComponent((request.url ?? '/').split('?')[0] ?? '/')
-                    const relative = stripBase(pathOnly, config.base)
-                    // Must run before isViteHandledPath: ".json" is claimed
-                    // by Vite's module pipeline, which knows nothing about
-                    // the search index and would 404 it.
-                    if (relative === '/search-index.json') {
-                      // Built lazily from cheap PageData extraction (no
-                      // markdown render / Shiki), cached until the watcher
-                      // reports a change.
-                      session.searchIndexJson ??= serializeSearchIndex(
-                        session.pages.map((page) => ({
-                          file: page.file,
-                          route: page.route,
-                          data: extractPageData(
-                            config,
-                            page.source,
-                            page.file,
-                            page.route,
-                            page.titleHint
-                          )
-                        }))
+    const server = await createViteServer({
+      root: config.cacheDir,
+      base: config.base,
+      publicDir: config.publicDir,
+      configFile: false,
+      appType: 'custom',
+      plugins: [
+        tnotesPlugin(config, session.store),
+        vuePlugin(),
+        {
+          name: 'tnotes-dev-html',
+          configureServer(vite) {
+            return () => {
+              vite.middlewares.use(
+                (
+                  request: IncomingMessage,
+                  response: ServerResponse,
+                  next: (error?: unknown) => void
+                ) => {
+                  void (async () => {
+                    try {
+                      const pathOnly = decodeURIComponent((request.url ?? '/').split('?')[0] ?? '/')
+                      const relative = stripBase(pathOnly, config.base)
+                      // Must run before isViteHandledPath: ".json" is claimed
+                      // by Vite's module pipeline, which knows nothing about
+                      // the search index and would 404 it.
+                      if (relative === '/search-index.json') {
+                        // Built lazily from cheap PageData extraction (no
+                        // markdown render / Shiki), cached until the watcher
+                        // reports a change.
+                        session.searchIndexJson ??= serializeSearchIndex(
+                          session.pages.map((page) => ({
+                            file: page.file,
+                            route: page.route,
+                            data: extractPageData(
+                              config,
+                              page.source,
+                              page.file,
+                              page.route,
+                              page.titleHint
+                            )
+                          }))
+                        )
+                        response.statusCode = 200
+                        response.setHeader('Content-Type', 'application/json;charset=utf-8')
+                        response.end(session.searchIndexJson)
+                        return
+                      }
+                      if (relative.startsWith('/assets/')) {
+                        // KB files are served by us, not Vite — this must run
+                        // before isViteHandledPath, which claims .svg/.png/...
+                        // for Vite's pipeline (where they can only 404).
+                        sendKbFile(response, path.join(config.root, relative), config.root, next)
+                        return
+                      }
+                      if (isViteHandledPath(pathOnly)) {
+                        next()
+                        return
+                      }
+                      const leaf = relative.split('/').pop() ?? ''
+                      if (leaf.includes('.') && !leaf.endsWith('.html')) {
+                        next()
+                        return
+                      }
+                      const current = relative.replace(/\.html$/i, '') || '/'
+                      const canonical = resolveNotePath(pathOnly, session.store.notes, config.base)
+                      if (canonical && current !== canonical) {
+                        response.statusCode = 302
+                        response.setHeader(
+                          'Location',
+                          `${config.base}${canonical.slice(1)}`.replace(/\/{2,}/g, '/')
+                        )
+                        response.end()
+                        return
+                      }
+                      const route = session.byRoute.has(current)
+                        ? current
+                        : session.byRoute.has('/404')
+                          ? '/404'
+                          : '/'
+                      const html = await renderDevPage(vite, config, session, route)
+                      // No vite.transformIndexHtml: our SSR HTML already carries
+                      // the base in every URL, and Vite's dev hook prepends base
+                      // to all root-absolute src/href again (img assets 404'd as
+                      // /base/base/assets/...). Inject the dev client ourselves.
+                      const transformed = injectDevClient(
+                        injectDevStyles(html, await devStyleBlocks()),
+                        config.base
                       )
-                      response.statusCode = 200
-                      response.setHeader('Content-Type', 'application/json;charset=utf-8')
-                      response.end(session.searchIndexJson)
-                      return
+                      response.statusCode = route === '/404' && current !== '/404' ? 404 : 200
+                      response.setHeader('Content-Type', 'text/html;charset=utf-8')
+                      response.end(transformed)
+                    } catch (error) {
+                      next(error)
                     }
-                    if (relative.startsWith('/assets/')) {
-                      // KB files are served by us, not Vite — this must run
-                      // before isViteHandledPath, which claims .svg/.png/...
-                      // for Vite's pipeline (where they can only 404).
-                      sendKbFile(response, path.join(config.root, relative), config.root, next)
-                      return
-                    }
-                    if (isViteHandledPath(pathOnly)) {
-                      next()
-                      return
-                    }
-                    const leaf = relative.split('/').pop() ?? ''
-                    if (leaf.includes('.') && !leaf.endsWith('.html')) {
-                      next()
-                      return
-                    }
-                    const current = relative.replace(/\.html$/i, '') || '/'
-                    const canonical = resolveNotePath(pathOnly, session.store.notes, config.base)
-                    if (canonical && current !== canonical) {
-                      response.statusCode = 302
-                      response.setHeader(
-                        'Location',
-                        `${config.base}${canonical.slice(1)}`.replace(/\/{2,}/g, '/')
-                      )
-                      response.end()
-                      return
-                    }
-                    const route = session.byRoute.has(current)
-                      ? current
-                      : session.byRoute.has('/404')
-                        ? '/404'
-                        : '/'
-                    const html = await renderDevPage(vite, config, session, route)
-                    // No vite.transformIndexHtml: our SSR HTML already carries
-                    // the base in every URL, and Vite's dev hook prepends base
-                    // to all root-absolute src/href again (img assets 404'd as
-                    // /base/base/assets/...). Inject the dev client ourselves.
-                    const transformed = injectDevClient(
-                      injectDevStyles(html, await devStyleBlocks()),
-                      config.base
-                    )
-                    response.statusCode = route === '/404' && current !== '/404' ? 404 : 200
-                    response.setHeader('Content-Type', 'text/html;charset=utf-8')
-                    response.end(transformed)
-                  } catch (error) {
-                    next(error)
-                  }
-                })()
-              }
-            )
+                  })()
+                }
+              )
+            }
           }
         }
-      }
-    ],
-    server: {
-      port: requestedPort,
-      strictPort: true,
-      host: '127.0.0.1'
-      // No explicit fs.allow: Vite's default walks up to the workspace root,
-      // which covers every install layout — published packages under the KB's
-      // .pnpm store, and linked checkouts (ui/, ssg/, workspace .pnpm) when
-      // developing ssg against a real KB.
-    },
-    resolve: { dedupe: ['vue'], alias: [vueAlias(), mermaidAlias()] },
-    ssr: { noExternal: ['@tnotesjs/ui'] },
-    logLevel: 'warn'
-  })
+      ],
+      server: {
+        port: requestedPort,
+        strictPort: true,
+        host: '127.0.0.1'
+        // No explicit fs.allow: Vite's default walks up to the workspace root,
+        // which covers every install layout — published packages under the KB's
+        // .pnpm store, and linked checkouts (ui/, ssg/, workspace .pnpm) when
+        // developing ssg against a real KB.
+      },
+      resolve: { dedupe: ['vue'], alias: [vueAlias(), mermaidAlias()] },
+      ssr: { noExternal: ['@tnotesjs/ui'] },
+      logLevel: 'warn'
+    })
 
-  let timer: NodeJS.Timeout | undefined
-  let refreshing = false
-  const pending = new Set<string>()
-  const invalidateVirtualModules = () => {
-    for (const id of ['\0virtual:tnotes-site', '\0virtual:tnotes-pages']) {
-      const mod = server.moduleGraph.getModuleById(id)
-      if (mod) server.moduleGraph.invalidateModule(mod)
+    let timer: NodeJS.Timeout | undefined
+    let refreshing = false
+    const pending = new Set<string>()
+    const invalidateVirtualModules = () => {
+      for (const id of ['\0virtual:tnotes-site', '\0virtual:tnotes-pages']) {
+        const mod = server.moduleGraph.getModuleById(id)
+        if (mod) server.moduleGraph.invalidateModule(mod)
+      }
     }
-  }
-  const flush = () => {
-    void (async () => {
-      if (refreshing) {
-        // Keep the queued files and retry shortly — dropping them would lose
-        // edits made while a structural refresh is running.
-        timer = setTimeout(flush, 200)
-        return
-      }
-      refreshing = true
-      try {
-        const files = [...pending]
-        pending.clear()
-        session.searchIndexJson = undefined
-        const edited: string[] = []
-        let structural = false
-        for (const file of files) {
-          const normalized = file.replaceAll('\\', '/')
-          if (/(?:^|\/)(?:TOC\.md|tnotes\.json)$/.test(normalized) || normalized.endsWith('.vue')) {
-            structural = true
-            break
-          }
-          const page = session.byFile.get(path.resolve(file))
-          if (page && existsSync(file)) {
-            edited.push(file)
-          } else if (page || (normalized.includes('/notes/') && normalized.endsWith('.md'))) {
-            // Deleted or newly added note — the catalog/sidebar must rebuild.
-            structural = true
-            break
-          }
-          // Anything else (assets, …) needs no session work; reload below.
+    const flush = () => {
+      void (async () => {
+        if (refreshing) {
+          // Keep the queued files and retry shortly — dropping them would lose
+          // edits made while a structural refresh is running.
+          timer = setTimeout(flush, 200)
+          return
         }
-        if (structural) {
-          await refreshDevSession(config, session)
-          invalidateVirtualModules()
-        } else if (edited.length) {
-          for (const file of edited) await applyPageEdit(session, file)
-          invalidateVirtualModules()
+        refreshing = true
+        try {
+          const files = [...pending]
+          pending.clear()
+          session.searchIndexJson = undefined
+          const edited: string[] = []
+          let structural = false
+          for (const file of files) {
+            const normalized = file.replaceAll('\\', '/')
+            if (
+              /(?:^|\/)(?:TOC\.md|tnotes\.json)$/.test(normalized) ||
+              normalized.endsWith('.vue')
+            ) {
+              structural = true
+              break
+            }
+            const page = session.byFile.get(path.resolve(file))
+            if (page && existsSync(file)) {
+              edited.push(file)
+            } else if (page || (normalized.includes('/notes/') && normalized.endsWith('.md'))) {
+              // Deleted or newly added note — the catalog/sidebar must rebuild.
+              structural = true
+              break
+            }
+            // Anything else (assets, …) needs no session work; reload below.
+          }
+          if (structural) {
+            await refreshDevSession(config, session)
+            invalidateVirtualModules()
+          } else if (edited.length) {
+            for (const file of edited) await applyPageEdit(session, file)
+            invalidateVirtualModules()
+          }
+          server.ws.send({ type: 'full-reload' })
+        } catch (error) {
+          console.error(error)
+        } finally {
+          refreshing = false
         }
-        server.ws.send({ type: 'full-reload' })
-      } catch (error) {
-        console.error(error)
-      } finally {
-        refreshing = false
-      }
-    })()
-  }
-  const onKbChange = (file: string) => {
-    if (/(?:node_modules|\.git|(?:^|[/\\])\.tnotes(?:[/\\]|$))/.test(file)) return
-    // Atomic-write staging files (`.name.<uuid>.tmp`) — the rename onto the
-    // real path emits its own event.
-    if (/(?:^|[/\\])\.[^/\\]*\.tmp$/.test(file)) return
-    clearTimeout(timer)
-    pending.add(file)
-    timer = setTimeout(flush, 120)
-  }
+      })()
+    }
+    const onKbChange = (file: string) => {
+      if (/(?:node_modules|\.git|(?:^|[/\\])\.tnotes(?:[/\\]|$))/.test(file)) return
+      // Atomic-write staging files (`.name.<uuid>.tmp`) — the rename onto the
+      // real path emits its own event.
+      if (/(?:^|[/\\])\.[^/\\]*\.tmp$/.test(file)) return
+      clearTimeout(timer)
+      pending.add(file)
+      timer = setTimeout(flush, 120)
+    }
     server.watcher.add(config.root)
     server.watcher.on('all', (_event, file) => onKbChange(file))
 

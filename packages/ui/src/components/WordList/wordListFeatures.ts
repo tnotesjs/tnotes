@@ -3,9 +3,9 @@
  * Hosts that need a quieter preview (e.g. Desk) pass WORD_LIST_FEATURES_STATIC.
  */
 export interface WordListFeatures {
-  /** Hover / pinned definition cards. */
+  /** Show the definition pane when a word is selected. */
   enableCards: boolean
-  /** Fetch & preload dictionary markdown for cards / failed-word styling. */
+  /** Fetch dictionary Markdown on demand. */
   enableWordData: boolean
   /** Context-menu "Pin". */
   enableContextMenuPin: boolean

@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { PageOutlineDepth, usePageOutline } from '@tnotesjs/ui/page-outline'
+import { computed } from 'vue'
 import type { NoteOutlineHeading } from './noteOutline'
 
-defineProps<{
+const props = defineProps<{
   headings: NoteOutlineHeading[]
   activeId: string | null
 }>()
@@ -9,26 +11,36 @@ defineProps<{
 const emit = defineEmits<{
   select: [id: string]
 }>()
+
+const { depth, maxDepth, visibleRows, setDepth, visibleActiveId } = usePageOutline(
+  () => props.headings,
+  'tnotes-desk:page-outline-depth'
+)
+const active = computed(() => visibleActiveId(props.activeId))
 </script>
 
 <template>
   <nav v-if="headings.length > 0" class="note-outline" aria-label="本页目录">
-    <p class="note-outline__title">本页目录</p>
+    <div class="note-outline__header">
+      <p class="note-outline__title">本页目录</p>
+      <PageOutlineDepth :depth="depth" :max-depth="maxDepth" @change="setDepth" />
+    </div>
     <ol class="note-outline__list">
       <li
-        v-for="item in headings"
-        :key="item.id"
+        v-for="{ heading, depth: rowDepth } in visibleRows"
+        :key="heading.id"
         class="note-outline__item"
-        :data-level="item.level"
+        :style="{ '--outline-indent': rowDepth - 1 }"
       >
         <button
           type="button"
           class="note-outline__link"
-          :class="{ 'is-active': item.id === activeId }"
-          :title="item.text"
-          @click="emit('select', item.id)"
+          :class="{ 'is-active': heading.id === active }"
+          :aria-current="heading.id === active ? 'location' : undefined"
+          :title="heading.text"
+          @click="emit('select', heading.id)"
         >
-          {{ item.text }}
+          {{ heading.text }}
         </button>
       </li>
     </ol>
@@ -48,9 +60,17 @@ const emit = defineEmits<{
   color: var(--muted);
 }
 
+.note-outline__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding-inline: 8px;
+}
+
 .note-outline__title {
-  margin: 0 0 10px;
-  padding: 0 8px;
+  margin: 0;
   color: var(--muted);
   font-size: 12px;
   font-weight: 600;
@@ -72,6 +92,7 @@ const emit = defineEmits<{
   width: 100%;
   margin: 0;
   padding: 4px 8px;
+  padding-inline-start: calc(8px + var(--outline-indent) * 8px);
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -94,25 +115,5 @@ const emit = defineEmits<{
 .note-outline__link.is-active {
   color: var(--accent-strong);
   font-weight: 600;
-}
-
-.note-outline__item[data-level='2'] .note-outline__link {
-  padding-left: 16px;
-}
-
-.note-outline__item[data-level='3'] .note-outline__link {
-  padding-left: 24px;
-}
-
-.note-outline__item[data-level='4'] .note-outline__link {
-  padding-left: 32px;
-}
-
-.note-outline__item[data-level='5'] .note-outline__link {
-  padding-left: 40px;
-}
-
-.note-outline__item[data-level='6'] .note-outline__link {
-  padding-left: 48px;
 }
 </style>
