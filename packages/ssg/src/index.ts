@@ -1,6 +1,11 @@
 export { defineConfig, resolveConfig } from './config'
 export { canonicalNoteRoute, parseNoteSlug, resolveNotePath, resolveNoteSlug } from './noteRoute'
 export { buildSite, createDevServer, previewSite } from './site'
+export {
+  DevServerAlreadyRunningError,
+  DevServerPortInUseError,
+  isDevServerAlreadyRunningError
+} from './devLock'
 export type { NoteRef } from './noteRoute'
 export type {
   MarkdownConfig,

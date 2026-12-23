@@ -1,9 +1,12 @@
 import fs from 'node:fs'
+import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import MiniSearch from 'minisearch'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
+import { DevServerAlreadyRunningError, DevServerPortInUseError } from '../src/devLock'
+import { runSsgCli } from '../src/cli'
 import { buildSite, createDevServer, previewSite } from '../src/site'
 import { normalizeSearchTerm, tokenizeSearch } from '../src/client/search'
 
@@ -509,6 +512,66 @@ id: 00000000-0000-4000-8000-000000000099
       }
     }
   )
+
+  it('同一知识库第二次启动不会清掉第一次的缓存', { timeout: 60_000 }, async () => {
+    const server = await createDevServer(root, { port: 0 })
+    try {
+      const marker = path.join(root, 'node_modules/.tnotes-ssg/keep-alive.txt')
+      fs.writeFileSync(marker, 'alive')
+      await expect(createDevServer(root, { port: 0 })).rejects.toBeInstanceOf(
+        DevServerAlreadyRunningError
+      )
+      expect(fs.readFileSync(marker, 'utf8')).toBe('alive')
+    } finally {
+      await server.close()
+    }
+  })
+
+  it('配置端口被其他程序占用时失败，不改用其他端口', { timeout: 60_000 }, async () => {
+    const occupied = await new Promise<net.Server>((resolve, reject) => {
+      const blocker = net.createServer()
+      blocker.once('error', reject)
+      blocker.listen(0, '127.0.0.1', () => resolve(blocker))
+    })
+    const address = occupied.address()
+    if (!address || typeof address === 'string') throw new Error('Missing occupied port')
+    const conflictRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'tnotes-ssg-port-'))
+    try {
+      fs.writeFileSync(
+        path.join(conflictRoot, 'tnotes.json'),
+        JSON.stringify({ title: 'Port', port: address.port })
+      )
+      fs.writeFileSync(path.join(conflictRoot, 'TOC.md'), '- [ ] 0001. 第一篇\n')
+      fs.mkdirSync(path.join(conflictRoot, 'notes'))
+      fs.writeFileSync(
+        path.join(conflictRoot, 'notes/0001. 第一篇.md'),
+        '---\nid: 00000000-0000-4000-8000-000000000088\n---\n# 第一篇\n'
+      )
+      await expect(createDevServer(conflictRoot)).rejects.toBeInstanceOf(DevServerPortInUseError)
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        occupied.close((error) => (error ? reject(error) : resolve()))
+      )
+      fs.rmSync(conflictRoot, { recursive: true, force: true })
+    }
+  })
+
+  it('CLI 发现本库预览已在运行时打印现有地址', { timeout: 60_000 }, async () => {
+    const server = await createDevServer(root, { port: 0 })
+    const logs: string[] = []
+    const original = console.log
+    console.log = (...args: unknown[]) => {
+      logs.push(args.map(String).join(' '))
+    }
+    try {
+      await runSsgCli(['dev', root])
+      expect(logs.some((line) => line.includes('已在运行'))).toBe(true)
+      expect(logs.some((line) => line.includes('http://127.0.0.1:'))).toBe(true)
+    } finally {
+      console.log = original
+      await server.close()
+    }
+  })
 })
 
 describe('dead links', () => {

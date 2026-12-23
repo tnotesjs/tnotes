@@ -8,15 +8,21 @@ const mocks = vi.hoisted(() => {
 
 vi.mock('@tnotesjs/ssg', () => ({
   resolveConfig: async () => ({ base: '/', port: 5199 }),
-  createDevServer: () =>
-    new Promise((resolve) => {
-      const server = {
-        close: vi.fn(async () => undefined),
-        httpServer: { address: () => ({ port: 5199 }) }
-      }
-      mocks.servers.push(server)
-      mocks.resolvers.push(() => resolve(server))
-    })
+  isDevServerAlreadyRunningError: (error: unknown) =>
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { code?: string }).code === 'DEV_SERVER_ALREADY_RUNNING',
+  createDevServer: vi.fn(
+    () =>
+      new Promise((resolve) => {
+        const server = {
+          close: vi.fn(async () => undefined),
+          httpServer: { address: () => ({ port: 5199 }) }
+        }
+        mocks.servers.push(server)
+        mocks.resolvers.push(() => resolve(server))
+      })
+  )
 }))
 
 vi.mock('./log', () => ({ deskLog: vi.fn() }))
@@ -74,5 +80,23 @@ describe('PreviewManager 启停竞态', () => {
     const again = await manager.start('kb', 'kb', '/repo')
     expect(mocks.servers).toHaveLength(1)
     expect(again.state.status).toBe('ready')
+  })
+
+  it('SSG 报告本库预览已在运行时复用现有地址', async () => {
+    const { createDevServer } = await import('@tnotesjs/ssg')
+    vi.mocked(createDevServer).mockRejectedValueOnce(
+      Object.assign(new Error('本知识库的开发预览已在运行：http://127.0.0.1:10107/'), {
+        code: 'DEV_SERVER_ALREADY_RUNNING',
+        url: 'http://127.0.0.1:10107/',
+        port: 10107
+      })
+    )
+
+    const manager = new PreviewManager()
+    const started = await manager.start('kb', 'kb', '/repo')
+    expect(started.state.status).toBe('ready')
+    expect(started.state.port).toBe(10107)
+    expect(started.url).toBe('http://localhost:10107/')
+    expect(mocks.servers).toHaveLength(0)
   })
 })

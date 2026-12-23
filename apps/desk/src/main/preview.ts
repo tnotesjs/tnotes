@@ -90,13 +90,29 @@ export class PreviewManager {
     this.emit(state)
 
     try {
-      const { createDevServer, resolveConfig } = await import('@tnotesjs/ssg')
+      const { createDevServer, isDevServerAlreadyRunningError, resolveConfig } = await import(
+        '@tnotesjs/ssg'
+      )
       const config = await resolveConfig(repoDir)
-      const server = await createDevServer(repoDir)
+      let server: PreviewServerLike | null = null
+      let port = config.port
+      let baseUrl = `http://localhost:${port}${config.base}`
+      try {
+        const started = await createDevServer(repoDir)
+        server = started
+        const address = started.httpServer?.address()
+        port = address && typeof address === 'object' ? address.port : config.port
+        baseUrl = `http://localhost:${port}${config.base}`
+      } catch (error) {
+        if (!isDevServerAlreadyRunningError(error)) throw error
+        port = error.port
+        baseUrl = error.url.replace('127.0.0.1', 'localhost')
+        deskLog('preview', 'reuse existing', { knowledgeBaseId, port, url: baseUrl })
+      }
       // 启动期间被 stop（或被新的 handle 取代）时，不能把这个 server 挂到已移除的
       // handle 上，否则它永远不会被关闭。直接关掉并保持 idle。
       if (this.handles.get(knowledgeBaseId) !== handle || handle.stopping) {
-        await this.stopHandle({ state: handle.state, server, stopping: false })
+        if (server) await this.stopHandle({ state: handle.state, server, stopping: false })
         handle.state = {
           ...handle.state,
           status: 'idle',
@@ -107,13 +123,11 @@ export class PreviewManager {
         return { state: { ...handle.state }, url: null }
       }
       handle.server = server
-      const address = server.httpServer?.address()
-      const port = address && typeof address === 'object' ? address.port : config.port
       handle.state = {
         ...handle.state,
         status: 'ready',
         port,
-        baseUrl: `http://localhost:${port}${config.base}`,
+        baseUrl,
         error: null
       }
       this.emit(handle.state)

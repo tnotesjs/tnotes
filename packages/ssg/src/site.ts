@@ -17,6 +17,15 @@ import {
 } from 'vite'
 
 import { resolveConfig } from './config'
+import {
+  acquireDevServerLock,
+  DevServerAlreadyRunningError,
+  DevServerPortInUseError,
+  isPortOpen,
+  readLiveDevServerLock,
+  releaseDevServerLock,
+  writeDevServerLock
+} from './devLock'
 import { isRemoteIconSrc } from '@tnotesjs/kb'
 import { jsonScript } from './jsonScript'
 import { normalizeSearchTerm, tokenizeSearch } from './client/search'
@@ -620,7 +629,7 @@ export async function previewSite(
     ],
     preview: {
       port: options.port ?? config.port,
-      strictPort: false,
+      strictPort: true,
       host: options.host ?? '127.0.0.1',
       open: false
     },
@@ -787,11 +796,27 @@ export async function createDevServer(
   options: { port?: number } = {}
 ): Promise<ViteDevServer> {
   const config = await resolveConfig(root)
-  await fs.rm(config.cacheDir, { recursive: true, force: true })
-  await fs.mkdir(config.cacheDir, { recursive: true })
-  await linkRuntimeDependencies(config.cacheDir)
-  await writeRuntimeEntries(config)
-  const session = await createDevSession(config)
+  const live = await readLiveDevServerLock(config.root)
+  if (live) throw new DevServerAlreadyRunningError(live)
+
+  const requestedPort = options.port ?? config.port
+  if (requestedPort !== 0 && (await isPortOpen(requestedPort))) {
+    throw new DevServerPortInUseError(requestedPort)
+  }
+
+  await acquireDevServerLock(config.root, {
+    pid: process.pid,
+    port: requestedPort,
+    root: config.root,
+    url: ''
+  })
+
+  try {
+    await fs.rm(config.cacheDir, { recursive: true, force: true })
+    await fs.mkdir(config.cacheDir, { recursive: true })
+    await linkRuntimeDependencies(config.cacheDir)
+    await writeRuntimeEntries(config)
+    const session = await createDevSession(config)
 
   const server = await createViteServer({
     root: config.cacheDir,
@@ -896,8 +921,8 @@ export async function createDevServer(
       }
     ],
     server: {
-      port: options.port ?? config.port,
-      strictPort: false,
+      port: requestedPort,
+      strictPort: true,
       host: '127.0.0.1'
       // No explicit fs.allow: Vite's default walks up to the workspace root,
       // which covers every install layout — published packages under the KB's
@@ -973,9 +998,31 @@ export async function createDevServer(
     pending.add(file)
     timer = setTimeout(flush, 120)
   }
-  server.watcher.add(config.root)
-  server.watcher.on('all', (_event, file) => onKbChange(file))
+    server.watcher.add(config.root)
+    server.watcher.on('all', (_event, file) => onKbChange(file))
 
-  await server.listen()
-  return server
+    await server.listen()
+    const address = server.httpServer?.address()
+    const port = address && typeof address === 'object' ? address.port : requestedPort
+    const url = `http://127.0.0.1:${port}${config.base}`
+    await writeDevServerLock(config.root, {
+      pid: process.pid,
+      port,
+      root: config.root,
+      url
+    })
+
+    const close = server.close.bind(server)
+    server.close = async () => {
+      try {
+        await close()
+      } finally {
+        await releaseDevServerLock(config.root)
+      }
+    }
+    return server
+  } catch (error) {
+    await releaseDevServerLock(config.root)
+    throw error
+  }
 }
