@@ -1,2 +1,3 @@
-export { default as PageOutlineDepth } from '../components/PageOutline/PageOutlineDepth.vue'
-export { usePageOutline } from '../components/PageOutline/pageOutline'
+export { default as PageOutlineToggle } from '../components/PageOutline/PageOutlineToggle.vue'
+export { outlineRows, usePageOutline } from '../components/PageOutline/pageOutline'
+export type { OutlineRow } from '../components/PageOutline/pageOutline'

@@ -135,6 +135,7 @@ function onKeydown(event: KeyboardEvent): void {
   else if (event.key === 'ArrowDown' || event.key === '-') zoom(1 / 1.1)
   else return
   event.preventDefault()
+  event.stopPropagation()
 }
 
 function onPointerDown(event: PointerEvent): void {
@@ -167,14 +168,14 @@ function onGlobalPointerDown(event: PointerEvent): void {
 onMounted(() => {
   document.addEventListener('click', onDocumentClick, true)
   document.addEventListener('tn:preview-image', onPreviewRequest)
-  document.addEventListener('keydown', onKeydown)
+  document.addEventListener('keydown', onKeydown, true)
   document.addEventListener('pointerdown', onGlobalPointerDown, true)
 })
 
 onBeforeUnmount(() => {
   document.removeEventListener('click', onDocumentClick, true)
   document.removeEventListener('tn:preview-image', onPreviewRequest)
-  document.removeEventListener('keydown', onKeydown)
+  document.removeEventListener('keydown', onKeydown, true)
   document.removeEventListener('pointerdown', onGlobalPointerDown, true)
   window.removeEventListener('pointermove', onPointerMove)
   window.removeEventListener('pointerup', onPointerUp)

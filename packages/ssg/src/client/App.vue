@@ -153,18 +153,38 @@
       >
         <div class="tn-site-outline-header">
           <strong>本页目录</strong>
-          <PageOutlineDepth
-            :depth="outlineDepth"
-            :max-depth="maxOutlineDepth"
-            @change="setOutlineDepth"
+          <PageOutlineToggle
+            :all-collapsed="outlineAllCollapsed"
+            :disabled="!outlineCanToggleAll"
+            @toggle="toggleOutlineAll"
           />
         </div>
         <ul>
           <li
-            v-for="{ heading, depth } in visibleOutlineRows"
+            v-for="{ heading, depth, hasChildren } in visibleOutlineRows"
             :key="heading.id"
             :style="{ '--outline-indent': depth - 1 }"
           >
+            <button
+              v-if="hasChildren"
+              type="button"
+              class="tn-site-outline-fold"
+              :aria-expanded="outlineCollapsed.has(heading.id) ? 'false' : 'true'"
+              :aria-label="`${outlineCollapsed.has(heading.id) ? '展开' : '折叠'} ${heading.text}`"
+              @click="toggleOutline(heading.id)"
+            >
+              <svg viewBox="0 0 12 12" aria-hidden="true">
+                <path
+                  d="M4.5 2.5 8 6l-3.5 3.5"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </button>
+            <span v-else class="tn-site-outline-fold-spacer" aria-hidden="true"></span>
             <a :href="`#${heading.id}`" @click.prevent="jumpToHeading(heading.id)">{{
               heading.text
             }}</a>
@@ -236,7 +256,7 @@ import MiniSearch from 'minisearch'
 import { computed, nextTick, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { ContributionHeatmap } from '@tnotesjs/ui'
 import ImagePreview from '@tnotesjs/ui/image-preview'
-import { PageOutlineDepth, usePageOutline } from '@tnotesjs/ui/page-outline'
+import { PageOutlineToggle, usePageOutline } from '@tnotesjs/ui/page-outline'
 import site from 'virtual:tnotes-site'
 
 import { setupHeadingFolds } from './headingFolds'
@@ -330,11 +350,15 @@ const activeNoteIndex = computed(() => noteNumber(activeRoute.value))
 const pager = computed(() => prevNextNotes(site.sidebar, activeRoute.value))
 
 const {
-  depth: outlineDepth,
-  maxDepth: maxOutlineDepth,
   visibleRows: visibleOutlineRows,
-  setDepth: setOutlineDepth
-} = usePageOutline(() => page.value.headings, `tnotes-site:page-outline-depth:${site.base}`)
+  collapsed: outlineCollapsed,
+  allCollapsed: outlineAllCollapsed,
+  toggle: toggleOutline,
+  toggleAll: toggleOutlineAll
+} = usePageOutline(() => page.value.headings)
+const outlineCanToggleAll = computed(
+  () => visibleOutlineRows.value.some((row) => row.hasChildren) || outlineCollapsed.value.size > 0
+)
 
 const searchOpen = ref(false)
 const searching = ref(false)

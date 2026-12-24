@@ -1,5 +1,23 @@
 /** @vitest-environment happy-dom */
 
+if (typeof localStorage === 'undefined') {
+  const store = new Map<string, string>()
+  Object.defineProperty(globalThis, 'localStorage', {
+    value: {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        store.set(key, String(value))
+      },
+      removeItem: (key: string) => {
+        store.delete(key)
+      },
+      clear: () => {
+        store.clear()
+      }
+    }
+  })
+}
+
 import { createApp, h, nextTick, type App } from 'vue'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -263,8 +281,12 @@ describe('WordList split pane', () => {
     expect(host.querySelector('.word-detail-title')?.textContent).toBe('cancel')
     expect(host.querySelector('.word-list-splitter')).not.toBeNull()
     const copy = host.querySelector('[aria-label="复制词条 Markdown"]')!
-    expect(copy.parentElement?.classList.contains('word-detail-body')).toBe(true)
+    expect(copy.parentElement?.classList.contains('word-detail-float')).toBe(true)
     expect(copy.closest('.word-detail-tools, .word-detail-scroll')).toBeNull()
+    const floatButtons = [...host.querySelectorAll('.word-detail-float button')].map(
+      (button) => button.getAttribute('aria-label')
+    )
+    expect(floatButtons).toEqual(['复制词条 Markdown', '关闭分页', '全屏查看'])
     expect(host.querySelector('[aria-label="在 GitHub 打开"]')).not.toBeNull()
 
     links[1]!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
@@ -309,6 +331,85 @@ describe('WordList split pane', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
+  it('pages a word card on --- and resets to the first page when switching words', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => ({
+        ok: true,
+        text: async () =>
+          String(url).includes('cancel')
+            ? '![](./cancel.webp)\n\n---\n\n- cancel definition\n'
+            : '- sake definition\n'
+      }))
+    )
+    const host = await mount(['cancel', 'sake'], undefined, { features: WORD_LIST_FEATURES_FULL })
+    await openWordDetail(host)
+    expect(host.querySelector('.wordCardContent')?.textContent).not.toContain('cancel definition')
+    expect(host.querySelector('.word-detail-pager')?.textContent).toContain('1 / 2')
+
+    host.querySelector<HTMLButtonElement>('[aria-label="下一页"]')!.click()
+    await nextTick()
+    expect(host.querySelector('.wordCardContent')?.textContent).toContain('cancel definition')
+
+    await openWordDetail(host, 1)
+    expect(host.querySelector('.word-detail-pager')).toBeNull()
+    expect(host.querySelector('.wordCardContent')?.textContent).toContain('sake definition')
+
+    await openWordDetail(host)
+    expect(host.querySelector('.word-detail-pager')?.textContent).toContain('1 / 2')
+    expect(host.querySelector('.wordCardContent')?.textContent).not.toContain('cancel definition')
+  })
+
+  it('keeps a card-sized placeholder and pager while the next word is loading', async () => {
+    let finishNext!: (response: { ok: boolean; text: () => Promise<string> }) => void
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (String(url).includes('sake')) {
+          return new Promise((resolve) => {
+            finishNext = resolve
+          })
+        }
+        return {
+          ok: true,
+          text: async () => '![](./cancel.webp)\n\n---\n\n- cancel definition\n'
+        }
+      })
+    )
+    const host = await mount(['cancel', 'sake'], undefined, { features: WORD_LIST_FEATURES_FULL })
+    await openWordDetail(host)
+    expect(host.querySelector('.word-card-slot')).toBeNull()
+
+    await openWordDetail(host, 1)
+    expect(host.querySelector('.word-detail-title')?.textContent).toBe('sake')
+    expect(host.querySelector('.word-card-slot')).not.toBeNull()
+    expect(host.querySelector('.word-detail-pager')?.textContent).toContain('1 / 2')
+    expect(host.querySelector<HTMLButtonElement>('[aria-label="下一页"]')?.disabled).toBe(true)
+
+    finishNext({
+      ok: true,
+      text: async () => '![](./sake.webp)\n\n---\n\n- sake definition\n'
+    })
+    await vi.waitFor(() => expect(host.querySelector('.word-card-slot')).toBeNull())
+    expect(host.querySelector('.wordCardContent img')?.getAttribute('src')).toContain('sake.webp')
+    expect(host.querySelector('.word-detail-pager')?.textContent).toContain('1 / 2')
+  })
+
+  it('paints an opaque background when the word list is fullscreen', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        text: async () => '![](./cancel.webp)\n\n---\n\n- cancel definition\n'
+      }))
+    )
+    const host = await mount(['cancel'], undefined, { features: WORD_LIST_FEATURES_FULL })
+    await openWordDetail(host)
+    host.querySelector<HTMLButtonElement>('[aria-label="全屏查看"]')!.click()
+    await nextTick()
+    expect(host.querySelector('.tn-word-list')?.classList.contains('is-fullscreen')).toBe(true)
+  })
+
   it('copies Markdown with the same resolved image addresses that the card previews', async () => {
     const writeText = vi.fn(async () => undefined)
     vi.stubGlobal('navigator', { userAgent: 'Desktop', clipboard: { writeText } })
@@ -350,31 +451,78 @@ describe('WordList split pane', () => {
     }
 
     await press(firstRoot, 'ArrowRight')
+    expect(selected(first)).toBe('1.')
+    await press(firstRoot, 'ArrowDown')
     expect(selected(first)).toBe('2.')
+    expect(first.querySelector('.word-detail-title')?.textContent).toBe('have')
+    expect(first.querySelector<HTMLButtonElement>('[aria-label="下一词"]')?.disabled).toBe(false)
     await press(firstRoot, 'ArrowDown')
     expect(selected(first)).toBe('3.')
-    expect(first.querySelector('.word-detail-title')?.textContent).toBe('to')
-    expect(first.querySelector<HTMLButtonElement>('[aria-label="下一词"]')?.disabled).toBe(false)
-    await press(firstRoot, 'ArrowRight')
-    expect(selected(first)).toBe('1.')
-    await press(firstRoot, 'ArrowLeft')
-    expect(selected(first)).toBe('3.')
+    await press(firstRoot, 'ArrowUp')
+    expect(selected(first)).toBe('2.')
     expect(selected(second)).toBe('1.')
 
     await press(secondRoot, 'ArrowRight')
-    expect(selected(first)).toBe('3.')
-    expect(selected(second)).toBe('2.')
-    await press(secondRoot, 'ArrowDown')
+    expect(selected(first)).toBe('2.')
     expect(selected(second)).toBe('1.')
-    await press(secondRoot, 'ArrowUp')
+    await press(secondRoot, 'ArrowDown')
     expect(selected(second)).toBe('2.')
+    await press(secondRoot, 'ArrowUp')
+    expect(selected(second)).toBe('1.')
     expect(second.querySelector<HTMLButtonElement>('[aria-label="上一词"]')?.disabled).toBe(false)
 
     const outside = document.createElement('button')
     document.body.append(outside)
     await press(outside, 'ArrowRight')
-    expect(selected(first)).toBe('3.')
-    expect(selected(second)).toBe('2.')
+    expect(selected(first)).toBe('2.')
+    expect(selected(second)).toBe('1.')
+  })
+
+  it('does not draw a focus outline on a word link after arrow-key switching', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: true, text: async () => '- definition' }))
+    )
+    const host = await mount(['cancel', 'sake'], undefined, { features: WORD_LIST_FEATURES_FULL })
+    await openWordDetail(host)
+    const root = host.querySelector<HTMLElement>('.tn-word-list')!
+    const link = host.querySelectorAll('a')[0]!
+    link.focus()
+    root.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
+    await nextTick()
+    expect(host.querySelector('.word-detail-title')?.textContent).toBe('sake')
+    expect(link.matches(':focus')).toBe(true)
+  })
+
+  it('leaves arrow keys to the image preview while the preview is open', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => ({
+        ok: true,
+        text: async () =>
+          String(url).includes('cancel')
+            ? '![](./cancel.webp)\n\n---\n\n- cancel definition\n'
+            : '![](./sake.webp)\n\n---\n\n- sake definition\n'
+      }))
+    )
+    const host = await mount(['cancel', 'sake'], undefined, { features: WORD_LIST_FEATURES_FULL })
+    await openWordDetail(host)
+    const root = host.querySelector<HTMLElement>('.tn-word-list')!
+    const preview = document.createElement('div')
+    preview.className = 'tn-image-preview'
+    document.body.append(preview)
+
+    root.focus()
+    root.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
+    root.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }))
+    await nextTick()
+    expect(host.querySelector('.word-detail-title')?.textContent).toBe('cancel')
+    expect(host.querySelector('.word-detail-pager')?.textContent).toContain('1 / 2')
+
+    preview.remove()
+    root.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }))
+    await nextTick()
+    expect(host.querySelector('.word-detail-title')?.textContent).toBe('sake')
   })
 
   it('does not reopen or reset the detail when there is only one word to navigate', async () => {
@@ -391,7 +539,7 @@ describe('WordList split pane', () => {
     }
     const root = host.querySelector<HTMLElement>('.tn-word-list')!
     root.focus()
-    root.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+    root.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
     await nextTick()
     expect(pane.scrollTop).toBe(42)
     expect(host.querySelector('.word-detail-title')?.textContent).toBe('cancel')

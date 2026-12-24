@@ -1,76 +1,74 @@
-import { computed, onMounted, ref, shallowRef, type Ref } from 'vue'
+import { computed, ref, type Ref } from 'vue'
 
 interface Heading {
   id: string
   level: number
 }
 
-interface OutlineRow<T extends Heading> {
+export interface OutlineRow<T extends Heading> {
   heading: T
   depth: number
+  hasChildren: boolean
 }
 
 /** Count actual ancestors, so an H2 → H4 jump uses two levels, not three. */
 export function outlineRows<T extends Heading>(headings: readonly T[]): OutlineRow<T>[] {
   const ancestors: number[] = []
-  return headings.map((heading) => {
+  const rows = headings.map((heading) => {
     while (ancestors.length && ancestors[ancestors.length - 1]! >= heading.level) ancestors.pop()
     ancestors.push(heading.level)
-    return { heading, depth: ancestors.length }
+    return { heading, depth: ancestors.length, hasChildren: false }
   })
+  for (let index = 0; index < rows.length; index++) {
+    const next = rows[index + 1]
+    rows[index]!.hasChildren = Boolean(next && next.depth > rows[index]!.depth)
+  }
+  return rows
 }
 
-function isDepth(value: number): boolean {
-  return Number.isInteger(value) && value >= 0 && value <= 6
-}
-
-// Only populated after mounting. Server-rendered pages always start at “all”.
-const preferences = new Map<string, Ref<number>>()
-
-export function usePageOutline<T extends Heading>(headings: () => readonly T[], key: string) {
-  const preference = shallowRef<Ref<number>>()
-  onMounted(() => {
-    let shared = preferences.get(key)
-    if (!shared) {
-      let saved = 0
-      try {
-        saved = Number(localStorage.getItem(key))
-      } catch {
-        // Storage is optional.
-      }
-      shared = ref(isDepth(saved) ? saved : 0)
-      preferences.set(key, shared)
-    }
-    preference.value = shared
-  })
-
-  const depth = computed(() => preference.value?.value ?? 0)
+export function usePageOutline<T extends Heading>(headings: () => readonly T[]) {
+  const collapsed = ref(new Set<string>()) as Ref<Set<string>>
   const rows = computed(() => outlineRows(headings()))
-  const maxDepth = computed(() => rows.value.reduce((max, row) => Math.max(max, row.depth), 0))
-  const visibleRows = computed(() =>
-    depth.value ? rows.value.filter((row) => row.depth <= depth.value) : rows.value
+  const parentIds = computed(() => rows.value.filter((row) => row.hasChildren).map((row) => row.heading.id))
+  const allCollapsed = computed(
+    () => parentIds.value.length > 0 && parentIds.value.every((id) => collapsed.value.has(id))
   )
+  const visibleRows = computed(() => {
+    const hiddenBelow: number[] = []
+    return rows.value.filter((row) => {
+      while (hiddenBelow.length && hiddenBelow[hiddenBelow.length - 1]! >= row.depth) hiddenBelow.pop()
+      const hidden = hiddenBelow.length > 0
+      if (!hidden && row.hasChildren && collapsed.value.has(row.heading.id)) {
+        hiddenBelow.push(row.depth)
+      }
+      return !hidden
+    })
+  })
 
-  function setDepth(value: number) {
-    if (!preference.value || !isDepth(value)) return
-    preference.value.value = value
-    try {
-      localStorage.setItem(key, String(value))
-    } catch {
-      // The control still works for the session.
-    }
+  function toggle(id: string) {
+    const next = new Set(collapsed.value)
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+    collapsed.value = next
+  }
+
+  function toggleAll() {
+    collapsed.value = allCollapsed.value ? new Set() : new Set(parentIds.value)
   }
 
   function visibleActiveId(id: string | null): string | null {
-    if (!id || !depth.value) return id
+    if (!id) return id
+    if (visibleRows.value.some((row) => row.heading.id === id)) return id
     let index = rows.value.findIndex(({ heading }) => heading.id === id)
     while (index >= 0) {
       const row = rows.value[index]!
-      if (row.depth <= depth.value) return row.heading.id
+      if (visibleRows.value.some((visible) => visible.heading.id === row.heading.id)) {
+        return row.heading.id
+      }
       index -= 1
     }
     return null
   }
 
-  return { depth, maxDepth, visibleRows, setDepth, visibleActiveId }
+  return { rows, visibleRows, collapsed, allCollapsed, toggle, toggleAll, visibleActiveId }
 }

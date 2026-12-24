@@ -98,6 +98,32 @@ describe('shared code and media components', () => {
     expect(document.documentElement.style.overflow).toBe('')
   })
 
+  it('owns arrow keys while open and keeps them from reaching the page behind', async () => {
+    const prose = document.createElement('div')
+    prose.className = 'tn-prose'
+    prose.innerHTML = '<img src="/one.png"><img src="/two.png">'
+    document.body.append(prose)
+    cleanups.push(() => prose.remove())
+    mount(ImagePreview)
+
+    const behind = vi.fn()
+    document.body.addEventListener('keydown', behind)
+    cleanups.push(() => document.body.removeEventListener('keydown', behind))
+
+    prose.querySelector<HTMLImageElement>('img')!.click()
+    await nextTick()
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+    await nextTick()
+    expect(document.body.querySelector('.tn-image-preview__counter')?.textContent).toBe('2 / 2')
+    expect(behind).not.toHaveBeenCalled()
+
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }))
+    await nextTick()
+    expect(document.body.querySelector<HTMLImageElement>('.tn-image-preview > img')?.style.transform).toContain(
+      'scale(1.1)'
+    )
+  })
+
   it("only collects images inside the clicked image's editor scope (no cross-tab gallery)", async () => {
     const tabA = document.createElement('div')
     tabA.className = 'cm-editor'

@@ -49,26 +49,26 @@ const emit = defineEmits<{
     </div>
 
     <div class="word-detail-switcher">
-      <WordListHint class="word-detail-flip" text="上一词（← 或 ↑）">
+      <WordListHint class="word-detail-flip" text="上一词（↑）">
         <button
           type="button"
           class="word-tool"
           :disabled="!canNavigate"
           aria-label="上一词"
-          aria-keyshortcuts="ArrowLeft ArrowUp"
+          aria-keyshortcuts="ArrowUp"
           @click.stop="emit('previous')"
         >
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 6-6 6 6 6" /></svg>
         </button>
       </WordListHint>
       <slot name="word-title" />
-      <WordListHint class="word-detail-flip" text="下一词（→ 或 ↓）">
+      <WordListHint class="word-detail-flip" text="下一词（↓）">
         <button
           type="button"
           class="word-tool"
           :disabled="!canNavigate"
           aria-label="下一词"
-          aria-keyshortcuts="ArrowRight ArrowDown"
+          aria-keyshortcuts="ArrowDown"
           @click.stop="emit('next')"
         >
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 6 6 6-6 6" /></svg>

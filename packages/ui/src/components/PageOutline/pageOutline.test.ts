@@ -2,7 +2,7 @@
 
 import { createApp, h, nextTick, ref } from 'vue'
 import { describe, expect, it } from 'vitest'
-import PageOutlineDepth from './PageOutlineDepth.vue'
+import PageOutlineToggle from './PageOutlineToggle.vue'
 import { outlineRows, usePageOutline } from './pageOutline'
 
 const headings = [
@@ -13,67 +13,74 @@ const headings = [
   { id: 'section', level: 2 }
 ]
 
-describe('page outline depth', () => {
+describe('page outline fold', () => {
   it('uses the heading hierarchy and counts skipped Markdown levels only once', () => {
-    expect(outlineRows(headings).map(({ depth }) => depth)).toEqual([1, 2, 3, 2, 1])
+    expect(outlineRows(headings).map(({ depth, hasChildren }) => [depth, hasChildren])).toEqual([
+      [1, true],
+      [2, true],
+      [3, false],
+      [2, false],
+      [1, false]
+    ])
     expect(outlineRows([{ id: 'only', level: 6 }])[0]?.depth).toBe(1)
   })
 
-  it('restores a saved limit and preserves it when navigating to and from a shorter outline', async () => {
-    const key = 'outline-page-navigation'
-    localStorage.setItem(key, '2')
+  it('starts expanded and can collapse one item or the whole outline', async () => {
     const current = ref(headings)
     const host = document.createElement('div')
-    const mirrorHost = document.createElement('div')
-    function render() {
-      const { depth, maxDepth, visibleRows, setDepth, visibleActiveId } = usePageOutline(
-        () => current.value,
-        key
-      )
-      return () => [
-        h(PageOutlineDepth, {
-          depth: depth.value,
-          maxDepth: maxDepth.value,
-          onChange: setDepth
-        }),
-        h(
-          'ul',
-          visibleRows.value.map(({ heading }) =>
-            h('li', { 'data-current': heading.id === visibleActiveId('leaf') }, heading.id)
-          )
-        )
-      ]
-    }
-    const harness = { setup: render }
-    const app = createApp(harness)
-    const mirror = createApp(harness)
+    const app = createApp({
+      setup() {
+        const { visibleRows, collapsed, allCollapsed, toggle, toggleAll, visibleActiveId } =
+          usePageOutline(() => current.value)
+        return () => [
+          h(PageOutlineToggle, {
+            allCollapsed: allCollapsed.value,
+            onToggle: toggleAll
+          }),
+          h(
+            'ul',
+            visibleRows.value.map(({ heading }) =>
+              h(
+                'li',
+                {
+                  'data-id': heading.id,
+                  'data-current': heading.id === visibleActiveId('leaf'),
+                  onClick: () => toggle(heading.id)
+                },
+                heading.id
+              )
+            )
+          ),
+          h('span', { 'data-collapsed': [...collapsed.value].join(',') })
+        ]
+      }
+    })
     app.mount(host)
-    mirror.mount(mirrorHost)
     try {
       await nextTick()
-      expect(host.querySelector('select')?.value).toBe('2')
-      expect(host.querySelector('[data-current="true"]')?.textContent).toBe('child')
-      expect(host.querySelectorAll('li')).toHaveLength(4)
+      expect(host.querySelector('button')?.getAttribute('title')).toBe('全部折叠')
+      expect(host.querySelectorAll('li')).toHaveLength(5)
+      expect(host.querySelector('[data-current="true"]')?.textContent).toBe('leaf')
 
-      current.value = [headings[0]!]
+      host.querySelector<HTMLButtonElement>('button')!.click()
       await nextTick()
-      expect(host.querySelector('select')).toBeNull()
-      current.value = headings
-      await nextTick()
-      expect(host.querySelector('select')?.value).toBe('2')
+      expect(host.querySelector('button')?.getAttribute('title')).toBe('全部展开')
+      expect([...host.querySelectorAll('li')].map((node) => node.textContent)).toEqual([
+        'parent',
+        'section'
+      ])
 
-      const select = host.querySelector('select')!
-      select.value = '1'
-      select.dispatchEvent(new Event('change'))
+      host.querySelector<HTMLButtonElement>('button')!.click()
       await nextTick()
-      expect(localStorage.getItem(key)).toBe('1')
-      expect(host.querySelector('[data-current="true"]')?.textContent).toBe('parent')
-      expect(mirrorHost.querySelector('select')?.value).toBe('1')
-      expect(mirrorHost.querySelectorAll('li')).toHaveLength(2)
+      host.querySelector<HTMLElement>('[data-id="parent"]')!.click()
+      await nextTick()
+      expect(host.querySelector('button')?.getAttribute('title')).toBe('全部折叠')
+      expect([...host.querySelectorAll('li')].map((node) => node.textContent)).toEqual([
+        'parent',
+        'section'
+      ])
     } finally {
       app.unmount()
-      mirror.unmount()
-      localStorage.removeItem(key)
     }
   })
 })
