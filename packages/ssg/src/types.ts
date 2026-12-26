@@ -59,7 +59,7 @@ export interface MarkdownConfig {
 /**
  * `deferred` (default): non-home pages SSR a link to the home catalog, then
  * mount the interactive tree after hydration. `always`: SSR the full tree on
- * every page, matching releases before 0.4.18.
+ * every page, matching releases before 0.4.19.
  */
 export type SidebarRenderMode = 'deferred' | 'always'
 

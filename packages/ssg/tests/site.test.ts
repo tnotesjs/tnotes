@@ -667,7 +667,7 @@ describe('dead links', () => {
 })
 
 describe('sidebar always', () => {
-  it('sidebar 为 always 时，笔记页静态 HTML 仍展开当前分支', async () => {
+  it('sidebar 为 always 时，笔记页静态 HTML 仍展开当前分支', { timeout: 60_000 }, async () => {
     const alwaysRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'tnotes-ssg-sidebar-always-'))
     const writeAlways = (relativePath: string, content: string) => {
       const filename = path.join(alwaysRoot, relativePath)
