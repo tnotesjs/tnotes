@@ -235,6 +235,43 @@ async function hydrateMindmaps(root: ParentNode, base: string): Promise<void> {
   }
 }
 
+function parseIslandJson<T>(value: string | undefined, fallback: T): T {
+  if (!value) return fallback
+  try {
+    return JSON.parse(decodeData(value)) as T
+  } catch {
+    return fallback
+  }
+}
+
+async function hydrateFootprints(root: ParentNode, base: string): Promise<void> {
+  const nodes = [...root.querySelectorAll<HTMLElement>('[data-tn-island="footprints"]')].filter(
+    (el) => el.dataset.tnReady !== '1'
+  )
+  if (!nodes.length) return
+  const footprintsMod = await import('@tnotesjs/ui/footprints')
+  const Footprints = footprintsMod.default
+  for (const el of nodes) {
+    el.dataset.tnReady = '1'
+    const times = parseIslandJson<unknown>(el.dataset.times, [])
+    const paragraphs = parseIslandJson<unknown>(el.dataset.paragraphs, [])
+    const images = parseIslandJson<unknown>(el.dataset.images, [])
+    const otherInfo = parseIslandJson<unknown>(el.dataset.otherInfo, '')
+    createApp(Footprints, {
+      times: Array.isArray(times) ? times.filter((item): item is number => typeof item === 'number') : [],
+      paragraphs: Array.isArray(paragraphs)
+        ? paragraphs.filter((item): item is string => typeof item === 'string')
+        : [],
+      images: Array.isArray(images)
+        ? images
+            .filter((item): item is string => typeof item === 'string')
+            .map((src) => resolveNoteAssetSrc(src, base))
+        : [],
+      otherInfo: typeof otherInfo === 'string' ? otherInfo : ''
+    }).mount(el)
+  }
+}
+
 async function hydrateWordLists(root: ParentNode): Promise<void> {
   const nodes = [...root.querySelectorAll<HTMLElement>('[data-tn-island="word-list"]')].filter(
     (el) => el.dataset.tnReady !== '1'
@@ -274,6 +311,7 @@ export async function hydrateIslands(
   await Promise.all([
     hydrateMermaids(root),
     hydrateMindmaps(root, options.base ?? '/'),
+    hydrateFootprints(root, options.base ?? '/'),
     hydrateWordLists(root)
   ])
 }

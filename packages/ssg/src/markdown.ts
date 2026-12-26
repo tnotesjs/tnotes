@@ -459,15 +459,25 @@ function configureFootprintsContainer(md: MarkdownIt, base: string) {
         }
       }
 
-      const openTag = `<Footprints :times="${bindJson(payload.times)}" :paragraphs="${bindJson(payload.paragraphs)}" :other-info="${bindJson(payload.otherInfo)}">`
-      if (!payload.images.length) return `${openTag}</Footprints>\n`
-      const imageSlot = payload.images
+      const images = payload.images.map((src) => rewriteAssetSrc(src, base))
+      // Same island host pattern as mermaid: SSR paints Footprints, the client
+      // remounts it so collapse / grid / preview come back after v-html.
+      const island = [
+        `data-tn-island="footprints"`,
+        `data-times="${escapeHtml(encodeURIComponent(JSON.stringify(payload.times)))}"`,
+        `data-paragraphs="${escapeHtml(encodeURIComponent(JSON.stringify(payload.paragraphs)))}"`,
+        `data-images="${escapeHtml(encodeURIComponent(JSON.stringify(images)))}"`,
+        `data-other-info="${escapeHtml(encodeURIComponent(JSON.stringify(payload.otherInfo)))}"`
+      ].join(' ')
+      const openTag = `<div ${island}><Footprints :times="${bindJson(payload.times)}" :paragraphs="${bindJson(payload.paragraphs)}" :images="${bindJson(images)}" :other-info="${bindJson(payload.otherInfo)}">`
+      if (!images.length) return `${openTag}</Footprints></div>\n`
+      const imageSlot = images
         .map(
           (src, i) =>
-            `<img src="${escapeHtml(rewriteAssetSrc(src, base))}" @click="openModal(${i})" />`
+            `<img src="${escapeHtml(src)}" @click="openModal(${i})" />`
         )
         .join('\n')
-      return `${openTag}\n<template #image-list="{ openModal }">\n${imageSlot}\n</template>\n</Footprints>\n`
+      return `${openTag}\n<template #image-list="{ openModal }">\n${imageSlot}\n</template>\n</Footprints></div>\n`
     }
   })
 }

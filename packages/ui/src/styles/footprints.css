@@ -1,0 +1,146 @@
+/* Shared Footprints card chrome for SSG first paint and Desk. */
+
+.tn-footprints {
+  margin: 1rem 0;
+  padding: 12px 16px;
+  border: 1px solid var(--tn-c-divider);
+  border-radius: 8px;
+  color: var(--tn-c-text);
+}
+
+.tn-footprints__text {
+  position: relative;
+  margin-bottom: 1rem;
+}
+
+.tn-footprints__text-body {
+  overflow: hidden;
+}
+
+.tn-footprints__text-body p {
+  display: block;
+  margin: 0 0 0.5rem;
+}
+
+.tn-footprints__text-body.is-collapsed > :nth-child(n + 3) {
+  display: none;
+}
+
+.tn-footprints__toggle {
+  display: block;
+  margin-top: 0.5rem;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--tn-c-brand, #007bff);
+  cursor: pointer;
+  font-size: 1rem;
+  text-align: left;
+}
+
+.tn-footprints__toggle:hover {
+  text-decoration: underline;
+}
+
+/* 朋友圈式网格：slot 里的 img 常被 Markdown 包在 p/a 中 */
+.tn-footprints__images {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+}
+
+.tn-footprints__images > * {
+  margin: 0;
+  min-width: 0;
+}
+
+.tn-footprints__images p {
+  margin: 0;
+  line-height: 0;
+}
+
+.tn-footprints__images a {
+  display: block;
+  line-height: 0;
+}
+
+.tn-footprints__images img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  display: block;
+  margin: 0;
+  cursor: pointer;
+  vertical-align: top;
+  border-radius: 4px;
+}
+
+.tn-footprints__image-btn {
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.fp-layout-1 {
+  grid-template-columns: 1fr;
+  max-width: 280px;
+}
+
+.fp-layout-1 img {
+  width: auto;
+  max-width: 100%;
+  max-height: 360px;
+  aspect-ratio: auto;
+}
+
+.fp-layout-2,
+.fp-layout-4 {
+  grid-template-columns: repeat(2, 1fr);
+  max-width: 360px;
+}
+
+.fp-layout-grid {
+  grid-template-columns: repeat(3, 1fr);
+  max-width: 480px;
+}
+
+.tn-footprints__modal {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.85);
+}
+
+.tn-footprints__modal-close {
+  position: absolute;
+  top: 16px;
+  right: 24px;
+  border: none;
+  background: transparent;
+  color: #fff;
+  font-size: 2rem;
+  cursor: pointer;
+}
+
+.tn-footprints__modal-img {
+  max-width: min(92vw, 960px);
+  max-height: 88vh;
+  border-radius: 4px;
+  object-fit: contain;
+}
+
+.tn-footprints__time,
+.tn-footprints__other {
+  font-size: 0.8rem;
+  color: var(--tn-c-text-2, gray);
+}
+
+.tn-footprints__time p,
+.tn-footprints__other p {
+  margin: 0.25rem 0;
+}

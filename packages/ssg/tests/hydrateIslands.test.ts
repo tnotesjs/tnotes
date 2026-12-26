@@ -5,6 +5,37 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { hydrateIslands } from '../src/client/hydrateIslands'
 
+vi.mock('@tnotesjs/ui/footprints', () => ({
+  default: {
+    name: 'Footprints',
+    props: ['times', 'paragraphs', 'images', 'otherInfo'],
+    setup(props: { paragraphs: string[]; images: string[] }) {
+      return () =>
+        h('div', { class: 'tn-footprints' }, [
+          h(
+            'div',
+            { class: 'tn-footprints__text-body' },
+            props.paragraphs.map((line) => h('p', { key: line }, line))
+          ),
+          h(
+            'div',
+            {
+              class: [
+                'tn-footprints__images',
+                props.images.length === 1
+                  ? 'fp-layout-1'
+                  : props.images.length === 2
+                    ? 'fp-layout-2'
+                    : ''
+              ]
+            },
+            props.images.map((src) => h('img', { key: src, src }))
+          )
+        ])
+    }
+  }
+}))
+
 vi.mock('@tnotesjs/ui/word-list', () => ({
   default: {
     name: 'WordList',
@@ -73,6 +104,23 @@ describe('hydrateIslands', () => {
     expect(button.getAttribute('aria-label')).toBe('展开代码')
     button.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     expect(block.classList.contains('is-collapsed')).toBe(false)
+  })
+
+  it('用小岛数据挂上 Footprints，再跑一次不会套两层', async () => {
+    const times = encodeURIComponent(JSON.stringify([2025, 1, 22, 23, 47]))
+    const paragraphs = encodeURIComponent(JSON.stringify(['通马桶', '专业团队', '两人上门']))
+    const images = encodeURIComponent(JSON.stringify(['../assets/shot.png']))
+    const otherInfo = encodeURIComponent(JSON.stringify(''))
+    document.body.innerHTML = `<div data-tn-island="footprints" data-times="${times}" data-paragraphs="${paragraphs}" data-images="${images}" data-other-info="${otherInfo}"><div class="tn-footprints">SSR</div></div>`
+    await hydrateIslands(document.body, { base: '/TNotes.footprints/' })
+    await hydrateIslands(document.body, { base: '/TNotes.footprints/' })
+    const cards = document.querySelectorAll('.tn-footprints')
+    expect(cards).toHaveLength(1)
+    expect(cards[0]?.textContent).toContain('通马桶')
+    expect(cards[0]?.querySelector('.tn-footprints__images')?.className).toContain('fp-layout-1')
+    expect(cards[0]?.querySelector('img')?.getAttribute('src')).toBe(
+      '/TNotes.footprints/assets/shot.png'
+    )
   })
 
   it('用笔记里的词汇挂上 WordList，再跑一次不会套两层', async () => {

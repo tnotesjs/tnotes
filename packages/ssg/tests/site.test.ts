@@ -345,12 +345,16 @@ id: 00000000-0000-4000-8000-000000000099
     expect(css).toContain('.tn-bilibili-video')
     expect(css).toMatch(/\.tn-bilibili-video[^{]*\{[^}]*width:\s*100%/)
     expect(css).toMatch(/aspect-ratio:\s*16\s*\/\s*9/)
+    expect(css).toContain('.tn-footprints')
+    expect(css).toContain('.fp-layout-1')
+    expect(css).toContain('.fp-layout-2')
   })
 
   it('keeps mermaid and mindmap sources on island hosts for client hydrate', () => {
     const guide = fs.readFileSync(dist('notes/2.html'), 'utf8')
     expect(guide).toContain('data-tn-island="mermaid"')
     expect(guide).toContain('data-tn-island="mindmap"')
+    expect(guide).toContain('data-tn-island="footprints"')
     expect(guide).toContain('data-tn-code=')
   })
 

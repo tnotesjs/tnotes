@@ -368,6 +368,31 @@ describe('Markdown compatibility helpers', () => {
     expect(html).toContain('data-tn-island="mindmap"')
   })
 
+  it('emits a hydratable island host for footprints', async () => {
+    const compiler = await createMarkdownCompiler(compilerConfig)
+    const source = [
+      '::: footprints 2026-09-06 12:00',
+      '',
+      '第一段',
+      '',
+      '第二段',
+      '',
+      '第三段',
+      '',
+      '![](../assets/a.png)',
+      '',
+      '![](../assets/b.png)',
+      '',
+      ':::'
+    ].join('\n')
+    await compiler.prepare([source])
+    const { html } = compiler.compile(source, 'n.md', '/n', 'n')
+    expect(html).toContain('data-tn-island="footprints"')
+    expect(html).toContain('data-images="')
+    expect(html).toContain(':images=')
+    expect(html).toContain('<Footprints')
+  })
+
   it('marks the mindmap island for the level control so the island mounts it too', async () => {
     const compiler = await createMarkdownCompiler(compilerConfig)
     await compiler.prepare(['```mindmap\n- 根\n  - 子\n```'])

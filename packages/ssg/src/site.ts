@@ -194,7 +194,8 @@ const DEV_STYLE_SPECIFIERS = [
   '@tnotesjs/ui/styles/tokens.css',
   '@tnotesjs/ui/styles/prose.css',
   '@tnotesjs/ui/styles/code.css',
-  '@tnotesjs/ui/styles/swiper.css'
+  '@tnotesjs/ui/styles/swiper.css',
+  '@tnotesjs/ui/styles/footprints.css'
 ]
 
 async function devStyleBlocks(): Promise<string> {
