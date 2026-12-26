@@ -14,6 +14,7 @@ const configFor = (lineBreaks: LineBreakMode) => ({
   lang: 'zh',
   port: 0,
   discussions: false,
+  sidebar: 'deferred' as const,
   ignoreDeadLinks: true,
   head: [] as Array<[string, Record<string, string>, string?]>,
   markdown: { lineNumbers: false, math: false, imageLazyLoading: false, lineBreaks }

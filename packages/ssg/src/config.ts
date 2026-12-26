@@ -4,7 +4,7 @@ import path from 'node:path'
 import { readKbConfig } from '@tnotesjs/kb'
 import { resolveLineBreakMode } from '@tnotesjs/ui/line-breaks'
 
-import type { ResolvedSsgConfig, SsgConfig } from './types'
+import type { ResolvedSsgConfig, SidebarRenderMode, SsgConfig } from './types'
 
 export function defineConfig(config: SsgConfig): SsgConfig {
   return config
@@ -13,6 +13,13 @@ export function defineConfig(config: SsgConfig): SsgConfig {
 const normalizeBase = (base: string) => {
   const value = `/${base}/`.replace(/\/+/g, '/')
   return value === '//' ? '/' : value
+}
+
+/** Omitted config uses deferred rendering. Any other value must be explicit. */
+function resolveSidebarRender(value: unknown): SidebarRenderMode {
+  if (value === undefined || value === 'deferred') return 'deferred'
+  if (value === 'always') return 'always'
+  throw new Error(`tnotes.json sidebar 只能是 "deferred" 或 "always"，收到 ${JSON.stringify(value)}`)
 }
 
 /**
@@ -44,6 +51,7 @@ export async function resolveConfig(root = process.cwd()): Promise<ResolvedSsgCo
     repositoryUrl: user.repositoryUrl,
     icon: user.icon,
     discussions: user.discussions !== false,
+    sidebar: resolveSidebarRender(user.sidebar),
     ignoreDeadLinks: user.ignoreDeadLinks ?? false,
     head: user.head ?? [],
     theme: user.theme,

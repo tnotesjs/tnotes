@@ -211,11 +211,14 @@ describe('static site build', () => {
     expect(home).toContain('tn-site-sidebar-link')
   })
 
-  it('打开另一篇笔记时，展开的是它所在的分支', () => {
+  it('默认延迟渲染时，笔记页静态 HTML 不重复完整目录', () => {
     const note = fs.readFileSync(dist('notes/2.html'), 'utf8')
-    expect(note).toContain('aria-label="收起 分组 A"')
-    expect(note).toContain('aria-label="收起 分组 A1"')
-    expect(note).not.toContain('aria-label="展开 分组')
+    expect(note).toContain('查看完整笔记目录')
+    expect(note).toContain('href="/fixture/"')
+    expect(note).not.toContain('aria-label="收起 分组 A"')
+    expect(note).not.toContain('tn-site-sidebar-status')
+    expect(fs.readFileSync(dist('404.html'), 'utf8')).toContain('查看完整笔记目录')
+    expect(fs.readFileSync(dist('index.html'), 'utf8')).not.toContain('查看完整笔记目录')
   })
 
   it('每篇笔记末尾都挂上按 id 绑定的评论块', () => {
@@ -276,7 +279,9 @@ id: 00000000-0000-4000-8000-000000000099
     expect(home).toContain('aria-current="page"')
     expect(home).toContain('>首页<')
     const note = fs.readFileSync(dist('notes/2.html'), 'utf8')
-    expect(note).toContain('aria-current="page"')
+    // Deferred note HTML has no tree yet, so the current-item mark waits for hydration.
+    expect(note).not.toContain('aria-current="page"')
+    expect(note).toContain('查看完整笔记目录')
   })
 
   it('首屏状态闸门脚本只在存在会话状态时生效', () => {
@@ -659,4 +664,39 @@ describe('dead links', () => {
       }
     }
   )
+})
+
+describe('sidebar always', () => {
+  it('sidebar 为 always 时，笔记页静态 HTML 仍展开当前分支', async () => {
+    const alwaysRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'tnotes-ssg-sidebar-always-'))
+    const writeAlways = (relativePath: string, content: string) => {
+      const filename = path.join(alwaysRoot, relativePath)
+      fs.mkdirSync(path.dirname(filename), { recursive: true })
+      fs.writeFileSync(filename, content)
+    }
+    try {
+      writeAlways(
+        'tnotes.json',
+        JSON.stringify({ title: 'Always', base: '/always/', sidebar: 'always' }, null, 2)
+      )
+      writeAlways(
+        'TOC.md',
+        `- 分组 A
+  - [ ] 0001. 第一篇
+  - 分组 A1
+    - [ ] 0002. 第二篇
+`
+      )
+      writeAlways('notes/0001. 第一篇.md', '# 第一篇\n')
+      writeAlways('notes/0002. 第二篇.md', '# 第二篇\n')
+      await buildSite(alwaysRoot)
+      const note = fs.readFileSync(path.join(alwaysRoot, '.tnotes/dist/notes/2.html'), 'utf8')
+      expect(note).toContain('aria-label="收起 分组 A"')
+      expect(note).toContain('aria-label="收起 分组 A1"')
+      expect(note).toContain('aria-current="page"')
+      expect(note).not.toContain('查看完整笔记目录')
+    } finally {
+      fs.rmSync(alwaysRoot, { recursive: true, force: true })
+    }
+  })
 })

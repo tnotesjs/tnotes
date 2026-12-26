@@ -84,3 +84,21 @@ describe('resolveConfig discussions', () => {
     expect((await resolveConfig(root)).discussions).toBe(false)
   })
 })
+
+describe('resolveConfig sidebar', () => {
+  it('缺省或 deferred 时延迟渲染，always 才在每页输出完整目录', async () => {
+    fixture()
+    expect((await resolveConfig(root)).sidebar).toBe('deferred')
+
+    fixture({}, { sidebar: 'deferred' })
+    expect((await resolveConfig(root)).sidebar).toBe('deferred')
+
+    fixture({}, { sidebar: 'always' })
+    expect((await resolveConfig(root)).sidebar).toBe('always')
+  })
+
+  it('拒绝无法识别的 sidebar 值', async () => {
+    fixture({}, { sidebar: 'sometimes' })
+    await expect(resolveConfig(root)).rejects.toThrow(/sidebar/)
+  })
+})

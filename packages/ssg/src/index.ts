@@ -12,6 +12,7 @@ export type {
   PageData,
   ResolvedSsgConfig,
   SidebarItem,
+  SidebarRenderMode,
   SiteData,
   SiteNoteRef,
   SsgConfig

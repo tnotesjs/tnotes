@@ -57,6 +57,13 @@ export interface MarkdownConfig {
 }
 
 /**
+ * `deferred` (default): non-home pages SSR a link to the home catalog, then
+ * mount the interactive tree after hydration. `always`: SSR the full tree on
+ * every page, matching releases before 0.4.18.
+ */
+export type SidebarRenderMode = 'deferred' | 'always'
+
+/**
  * Site configuration — sourced from tnotes.json (kb-level config).
  * Unknown tnotes.json keys are preserved by @tnotesjs/kb but ignored here.
  */
@@ -80,6 +87,12 @@ export interface SsgConfig {
   icon?: { src: string }
   /** kb-level comments switch (giscus) — reserved, comments ship later. */
   discussions?: boolean
+  /**
+   * Sidebar HTML. Omitted or `deferred` keeps the full tree on the home page
+   * and delays it on every other page until the client mounts. `always`
+   * writes the full tree into every page.
+   */
+  sidebar?: SidebarRenderMode
   ignoreDeadLinks?: boolean | string[]
   head?: Array<[string, Record<string, string>, string?]>
   /** Optional theme module (must default-export { enhanceApp? }). */
@@ -102,6 +115,7 @@ export interface ResolvedSsgConfig {
   repositoryUrl?: string
   icon?: { src: string }
   discussions: boolean
+  sidebar: SidebarRenderMode
   ignoreDeadLinks: boolean | string[]
   head: Array<[string, Record<string, string>, string?]>
   theme?: string
@@ -129,6 +143,7 @@ export interface SiteData {
   repositoryUrl?: string
   kbId?: string
   discussions: boolean
+  sidebarRender: SidebarRenderMode
   sidebar: SidebarItem[]
   markdown: MarkdownConfig
   notes: SiteNoteRef[]

@@ -29,6 +29,7 @@ const serializeSite = (site: ResolvedSsgConfig, store: PageSourceStore) => ({
   repositoryUrl: site.repositoryUrl,
   kbId: site.kbId,
   discussions: site.discussions,
+  sidebarRender: site.sidebar,
   sidebar: store.sidebar,
   notes: store.notes,
   markdown: {

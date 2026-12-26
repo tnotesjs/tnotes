@@ -45,6 +45,7 @@
     <div class="tn-site-body" :inert="searchOpen">
       <div v-if="mobileOpen" class="tn-sidebar-mask" @click="mobileOpen = false" />
       <SidebarNav
+        v-if="showSidebarTree"
         :items="site.sidebar"
         :active-route="activeRoute"
         :base="site.base"
@@ -54,6 +55,9 @@
         @resize="sidebarWidth = $event"
         @click="closeDrawerOnPick"
       />
+      <aside v-else id="site-sidebar" class="tn-site-sidebar" aria-label="笔记目录">
+        <a class="tn-site-sidebar-link" :href="site.base">查看完整笔记目录</a>
+      </aside>
       <button
         type="button"
         class="tn-sidebar-handle"
@@ -511,6 +515,13 @@ watch(searchOpen, async (open) => {
 // Teleport content is client-only; rendering it during SSR breaks hydration
 // (server emits anchors, client expects a v-if comment and the walk drifts).
 const mounted = ref(false)
+
+// Deferred pages keep the full tree out of the SSR HTML. The home page still
+// renders it, and every page mounts the same interactive sidebar after hydration.
+// `always` restores the previous behavior of writing the tree into every page.
+const showSidebarTree = computed(
+  () => site.sidebarRender !== 'deferred' || isHome.value || mounted.value
+)
 
 const pageCache = new Map<string, NotePagePayload>()
 let navSeq = 0
