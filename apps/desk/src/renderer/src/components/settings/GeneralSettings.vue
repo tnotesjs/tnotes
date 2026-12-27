@@ -127,10 +127,10 @@ async function checkNow(): Promise<void> {
         </select>
       </label>
       <label class="field">
-        <span>笔记内目录</span>
+        <span>笔记内大纲</span>
         <select v-model="draft.noteOutline">
-          <option value="shown">显示</option>
-          <option value="hidden">隐藏</option>
+          <option value="shown">显示（固定大纲）</option>
+          <option value="hidden">隐藏（仅标题短线）</option>
         </select>
       </label>
       <label class="field">

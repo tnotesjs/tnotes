@@ -73,6 +73,23 @@ export const SUITES = [
     note: '交互式终端：真 node-pty 起 shell 并读回真实输出、cwd 绑定知识库、多会话并存、关闭隔离、旧代次输入被拒绝'
   },
   {
+    name: 'e2e-site-preview-stop.mjs',
+    area: 'site-preview',
+    tier: 'regression',
+    globs: [
+      'apps/desk/src/main/preview.ts',
+      'apps/desk/src/main/ipc/web.ts',
+      'apps/desk/src/renderer/src/components/NavigatorSidebar.vue',
+      'apps/desk/src/renderer/src/editor-groups/KbSettingsPane.vue',
+      'apps/desk/src/renderer/src/editor-groups/WebTabPane.vue',
+      'packages/ssg/src/dev*.ts',
+      'packages/ssg/src/site.ts'
+    ],
+    serial: false,
+    smoke: false,
+    note: '站点预览：从侧栏切回笔记会隐藏原生视图；复用、显式停止及重启后采用新配置'
+  },
+  {
     name: 'e2e-command-task.mjs',
     area: 'command-task',
     tier: 'regression',
@@ -696,6 +713,21 @@ export const SUITES = [
     note: '笔记头行内几何 + 重命名同步文件名/TOC/标签（1600×1000）'
   },
   {
+    name: 'e2e-note-outline.mjs',
+    area: 'editor',
+    tier: 'regression',
+    globs: [
+      'apps/desk/src/main/contextMenus.ts',
+      'apps/desk/src/renderer/src/editor-groups/NoteTabPane.vue',
+      'apps/desk/src/renderer/src/livePreview/LivePreviewEditor.vue',
+      'apps/desk/src/renderer/src/livePreview/livePreview.css',
+      'packages/ui/src/components/PageOutline/**'
+    ],
+    serial: false,
+    smoke: false,
+    note: '大纲短线 / 悬浮 / 固定、菜单与面板按钮同步、章节跟随、独立滚动和窄窗格回退'
+  },
+  {
     name: 'e2e-numbered-tabs.mjs',
     area: 'tabs',
     tier: 'regression',
@@ -747,8 +779,8 @@ export const SUITES = [
     area: 'typography',
     tier: 'regression',
     globs: [
-      'apps/desk/src/renderer/src/assets/fonts.css',
-      'apps/desk/src/renderer/src/assets/fonts/inter/**',
+      'packages/ui/src/styles/fonts.css',
+      'packages/ui/src/fonts/inter/**',
       'packages/ui/src/styles/**',
       'apps/desk/src/renderer/src/markdown/milkdownMarkdownEditor.scoped.css',
       'packages/ui/src/components/Mermaid/**'

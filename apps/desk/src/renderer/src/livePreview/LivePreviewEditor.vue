@@ -5,7 +5,7 @@
  * 编辑器里只有一份 Markdown 文本：可视化与源码是同一个 EditorView 的两种显示，
  * 切换时光标、选区、滚动、撤销历史都保留；保存的就是这份文本（所写即所存）。
  */
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   addCursorAbove,
   addCursorBelow,
@@ -37,7 +37,7 @@ import { classHighlighter } from '@lezer/highlight'
 import { deskColorScheme, sourceHighlightExtension } from './sourceHighlight'
 import { addsCursorOnPointerDown, isColumnSelectionGesture } from './multiCursorPointer'
 
-import NoteOutline from '../markdown/NoteOutline.vue'
+import { PageOutline as NoteOutline } from '@tnotesjs/ui/page-outline'
 import ImageInsertPopover from './ImageInsertPopover.vue'
 import { insertItem } from '../markdown/insertCatalog'
 import { availableItems, insertHost, runInsertItem, slashCommand } from './slashCommand'
@@ -124,7 +124,8 @@ const props = withDefaults(
     noteRelPath?: string
     active: boolean
     pageWidth?: NotePageWidth
-    outlineVisible?: boolean
+    outlineEnabled?: boolean
+    outlinePinned?: boolean
     /** 插在正文滚动区域顶部的标题容器，和正文一起滚动 */
     documentHead?: HTMLElement | null
     /** 宿主不支持插入的块（README 没有画布） */
@@ -134,7 +135,8 @@ const props = withDefaults(
   }>(),
   {
     pageWidth: 'standard',
-    outlineVisible: true,
+    outlineEnabled: true,
+    outlinePinned: false,
     noteRelPath: '',
     documentHead: null,
     excludeBlocks: () => [],
@@ -153,10 +155,29 @@ const emit = defineEmits<{
   selectionChange: [payload: EditorSelectionPayload]
   pinSelection: []
   headingLevelChange: [level: number | null]
+  toggleOutline: []
+  collapseOutline: []
   insertCanvas: []
 }>()
 
+const STANDARD_NOTE_PAGE_WIDTH = 860
+const NOTE_OUTLINE_WIDTH = 224
+const noteLayoutWidths = {
+  '--note-page-max-width': `${STANDARD_NOTE_PAGE_WIDTH}px`,
+  '--note-outline-width': `${NOTE_OUTLINE_WIDTH}px`
+}
+const pane = ref<HTMLElement | null>(null)
 const host = ref<HTMLElement | null>(null)
+const paneWidth = ref(0)
+const outlinePinUnavailableReason = computed(() => {
+  if (props.mode === 'source' || props.pageWidth === 'wide') {
+    return '标准页宽的可视化编辑支持固定大纲'
+  }
+  // 只有正文保留完整列宽时才腾出大纲列，避免固定时改变换行。
+  return paneWidth.value < STANDARD_NOTE_PAGE_WIDTH + NOTE_OUTLINE_WIDTH
+    ? '窗格太窄，无法在保持正文换行时固定大纲'
+    : null
+})
 const imageInsert = ref<{
   pos: number
   anchor: { left: number; top: number; bottom: number }
@@ -702,12 +723,19 @@ defineExpose({
   selectAll,
   focus: () => view?.focus(),
   flush: () => undefined,
+  hasOutlineHeadings: () => headings.value.length > 0,
+  canPinOutline: () => outlinePinUnavailableReason.value === null,
   getView: () => view,
   openFind: (replace = false) => (view ? openFind(view, replace) : false)
 })
 
 let untrackFindTarget: (() => void) | null = null
 let themeObserver: MutationObserver | null = null
+let paneObserver: ResizeObserver | null = null
+
+function measureEditor(): void {
+  view?.requestMeasure()
+}
 
 function syncSourceTheme(): void {
   view?.dispatch({
@@ -718,6 +746,14 @@ function syncSourceTheme(): void {
 onMounted(() => {
   if (!host.value) return
   view = new EditorView({ state: createState(props.content), parent: host.value })
+  if (pane.value) {
+    paneWidth.value = pane.value.getBoundingClientRect().width
+    // 每个分栏单独判断，固定大纲不会改变窗格本身的尺寸。
+    paneObserver = new ResizeObserver(([entry]) => {
+      if (entry) paneWidth.value = entry.contentRect.width
+    })
+    paneObserver.observe(pane.value)
+  }
   themeObserver = new MutationObserver(syncSourceTheme)
   themeObserver.observe(document.documentElement, {
     attributes: true,
@@ -733,6 +769,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  paneObserver?.disconnect()
   themeObserver?.disconnect()
   themeObserver = null
   window.removeEventListener(DESK_SELECT_ALL_EVENT, selectAll)
@@ -786,27 +823,43 @@ watch(
   }
 )
 
-// 页宽和目录显隐会改内容列宽度。色条坐标是按上一次测量画的，不重新量就会浮在文字中间。
+// 窗格过窄时清除本页的固定选择，放宽后仍保持收起。后台标签的零宽度不参与判断。
 watch(
-  () => [props.pageWidth, props.outlineVisible] as const,
-  () => {
-    void nextTick(() => view?.requestMeasure())
-  }
+  () =>
+    props.active &&
+    props.outlineEnabled &&
+    props.outlinePinned &&
+    paneWidth.value > 0 &&
+    headings.value.length > 0 &&
+    outlinePinUnavailableReason.value !== null,
+  (shouldCollapse) => {
+    if (shouldCollapse) emit('collapseOutline')
+  },
+  { flush: 'post' }
 )
+
+// 页宽和固定目录会改内容列宽度。色条坐标是按上一次测量画的，不重新量就会浮在文字中间。
+watch(() => [props.pageWidth, props.outlineEnabled] as const, measureEditor, { flush: 'post' })
 </script>
 
 <template>
   <div
+    ref="pane"
     class="live-editor"
-    :class="{ 'is-wide': pageWidth === 'wide', 'is-outline-hidden': !outlineVisible }"
+    :class="{ 'is-wide': pageWidth === 'wide' }"
+    :style="noteLayoutWidths"
     data-testid="live-editor"
   >
     <div ref="host" class="live-editor__canvas" />
     <NoteOutline
-      v-if="outlineVisible"
+      v-if="outlineEnabled"
       :headings="headings"
       :active-id="activeHeadingId"
+      :pinned="outlinePinned"
+      :pin-unavailable-reason="outlinePinUnavailableReason"
+      @layout-change="measureEditor"
       @select="scrollToHeading"
+      @toggle-pin="emit('toggleOutline')"
     />
     <ImageInsertPopover
       v-if="imageInsert"
@@ -820,6 +873,12 @@ watch(
 
 <style scoped>
 .live-editor {
+  --note-outline-offset: 6px;
+  --note-outline-floating-width: min(
+    var(--note-outline-width),
+    calc(100% - 2 * var(--note-outline-offset))
+  );
+  position: relative;
   display: flex;
   width: 100%;
   height: 100%;
@@ -833,6 +892,16 @@ watch(
   min-width: 0;
   min-height: 0;
   display: flex;
+}
+
+.live-editor__canvas:has(+ .note-outline-frame[data-mode='floating']) {
+  /* 大纲容器不绘制底板；只在重叠区淡出正文图层，不改变正文宽度或换行。 */
+  --outline-overlap: calc(var(--note-outline-floating-width) + var(--note-outline-offset));
+  mask-image: linear-gradient(
+    to left,
+    transparent var(--outline-overlap),
+    black calc(var(--outline-overlap) + 12px)
+  );
 }
 
 .live-editor__canvas :deep(.cm-editor) {

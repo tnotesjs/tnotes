@@ -1,20 +1,32 @@
+import type { DevServerLock } from '@tnotesjs/ssg'
+
 import { deskLog } from './log'
 
 import type { PreviewStartResult, PreviewStateDto } from '../shared/contracts'
 
 /** Minimal structural type — avoids coupling to a specific vite install copy. */
 interface PreviewServerLike {
-  httpServer?: {
-    address(): unknown
-    close(callback?: () => void): void
-  } | null
-  close?: () => Promise<void> | void
+  close: () => Promise<void>
 }
 
 interface PreviewHandle {
   state: PreviewStateDto
   server: PreviewServerLike | null
+  external: { lock: DevServerLock; kbId?: string } | null
   stopping: boolean
+}
+
+function idle(
+  state: Pick<PreviewStateDto, 'knowledgeBaseId' | 'knowledgeBaseName'>
+): PreviewStateDto {
+  return {
+    knowledgeBaseId: state.knowledgeBaseId,
+    knowledgeBaseName: state.knowledgeBaseName,
+    status: 'idle',
+    port: null,
+    baseUrl: null,
+    error: null
+  }
 }
 
 /** dirName（0001. 标题）→ 规范路由 `/notes/{n}`。 */
@@ -33,6 +45,7 @@ export class PreviewManager {
   private handles = new Map<string, PreviewHandle>()
   /** 正在启动的 KB：并发点击预览复用同一个 in-flight 启动，避免建出两个 dev server。 */
   private starting = new Map<string, Promise<PreviewStartResult>>()
+  private stopping = new Map<string, Promise<PreviewStateDto>>()
   private listener: ((state: PreviewStateDto) => void) | null = null
 
   onChanged(listener: (state: PreviewStateDto) => void): () => void {
@@ -52,6 +65,8 @@ export class PreviewManager {
     repoDir: string,
     noteDirName?: string
   ): Promise<PreviewStartResult> {
+    const stopping = this.stopping.get(knowledgeBaseId)
+    if (stopping) await stopping
     const existing = this.handles.get(knowledgeBaseId)
     if (existing?.server) {
       return {
@@ -85,7 +100,7 @@ export class PreviewManager {
       baseUrl: null,
       error: null
     }
-    const handle: PreviewHandle = { state, server: null, stopping: false }
+    const handle: PreviewHandle = { state, server: null, external: null, stopping: false }
     this.handles.set(knowledgeBaseId, handle)
     this.emit(state)
 
@@ -93,35 +108,22 @@ export class PreviewManager {
       const { createDevServer, isDevServerAlreadyRunningError, resolveConfig } =
         await import('@tnotesjs/ssg')
       const config = await resolveConfig(repoDir)
-      let server: PreviewServerLike | null = null
       let port = config.port
       let baseUrl = `http://localhost:${port}${config.base}`
       try {
         const started = await createDevServer(repoDir)
-        server = started
+        handle.server = started
         const address = started.httpServer?.address()
         port = address && typeof address === 'object' ? address.port : config.port
         baseUrl = `http://localhost:${port}${config.base}`
       } catch (error) {
         if (!isDevServerAlreadyRunningError(error)) throw error
+        if (!error.url) throw new Error('本知识库的站点预览正在启动，请稍后重试')
         port = error.port
         baseUrl = error.url.replace('127.0.0.1', 'localhost')
+        handle.external = { lock: error.lock, kbId: config.kbId }
         deskLog('preview', 'reuse existing', { knowledgeBaseId, port, url: baseUrl })
       }
-      // 启动期间被 stop（或被新的 handle 取代）时，不能把这个 server 挂到已移除的
-      // handle 上，否则它永远不会被关闭。直接关掉并保持 idle。
-      if (this.handles.get(knowledgeBaseId) !== handle || handle.stopping) {
-        if (server) await this.stopHandle({ state: handle.state, server, stopping: false })
-        handle.state = {
-          ...handle.state,
-          status: 'idle',
-          port: null,
-          baseUrl: null,
-          error: null
-        }
-        return { state: { ...handle.state }, url: null }
-      }
-      handle.server = server
       handle.state = {
         ...handle.state,
         status: 'ready',
@@ -129,18 +131,22 @@ export class PreviewManager {
         baseUrl,
         error: null
       }
-      this.emit(handle.state)
-      deskLog('preview', 'started', { knowledgeBaseId, port })
+      if (!handle.stopping) {
+        this.emit(handle.state)
+        deskLog('preview', 'started', { knowledgeBaseId, port })
+      }
     } catch (error) {
       handle.state = {
         ...handle.state,
         status: 'error',
         error: error instanceof Error ? error.message : String(error)
       }
-      this.emit(handle.state)
+      if (!handle.stopping) this.emit(handle.state)
       deskLog('preview', 'start failed', handle.state.error)
     }
 
+    // Stop waits for this start to settle and then closes the actual server.
+    if (handle.stopping) return { state: idle(handle.state), url: null }
     return {
       state: { ...handle.state },
       url: handle.state.baseUrl ? notePreviewUrl(handle.state.baseUrl, noteDirName) : null
@@ -148,46 +154,56 @@ export class PreviewManager {
   }
 
   async stop(knowledgeBaseId: string): Promise<PreviewStateDto> {
-    const handle = this.handles.get(knowledgeBaseId)
-    if (!handle) {
-      return {
-        knowledgeBaseId,
-        knowledgeBaseName: knowledgeBaseId,
-        status: 'idle',
-        port: null,
-        baseUrl: null,
-        error: null
-      }
-    }
-    await this.stopHandle(handle)
-    // stop 期间可能已经有新的 handle 接管（用户又点了预览）：只删自己那一个
-    if (this.handles.get(knowledgeBaseId) === handle) this.handles.delete(knowledgeBaseId)
-    const state: PreviewStateDto = { ...handle.state, status: 'idle', error: null }
-    this.emit(state)
-    return state
+    return this.stopPreview(knowledgeBaseId, true)
   }
 
   async stopAll(): Promise<void> {
-    await Promise.all([...this.handles.values()].map((handle) => this.stopHandle(handle)))
-    this.handles.clear()
+    // Changing workspaces or quitting Desk is not an explicit Stop for an
+    // independently launched preview.
+    await Promise.all([...this.handles.keys()].map((id) => this.stopPreview(id, false)))
   }
 
-  private async stopHandle(handle: PreviewHandle): Promise<void> {
-    handle.stopping = true
-    const server = handle.server
-    handle.server = null
-    if (!server) return
-    if (server.close) {
-      await Promise.race([
-        Promise.resolve(server.close()),
-        new Promise<void>((resolve) => setTimeout(resolve, 2500))
-      ])
-      return
+  private async stopPreview(
+    knowledgeBaseId: string,
+    stopExternal: boolean
+  ): Promise<PreviewStateDto> {
+    const existing = this.stopping.get(knowledgeBaseId)
+    if (existing) return existing
+    const handle = this.handles.get(knowledgeBaseId)
+    if (!handle) {
+      return idle({ knowledgeBaseId, knowledgeBaseName: knowledgeBaseId })
     }
-    await new Promise<void>((resolve) => {
-      server.httpServer?.close(() => resolve())
-      setTimeout(resolve, 2500)
-    })
+    const stopping = this.finishStop(handle, stopExternal)
+    this.stopping.set(knowledgeBaseId, stopping)
+    try {
+      return await stopping
+    } finally {
+      this.stopping.delete(knowledgeBaseId)
+    }
+  }
+
+  private async finishStop(handle: PreviewHandle, stopExternal: boolean): Promise<PreviewStateDto> {
+    const { knowledgeBaseId } = handle.state
+    handle.stopping = true
+    try {
+      await this.starting.get(knowledgeBaseId)
+      if (handle.server) {
+        await handle.server.close()
+      } else if (stopExternal && handle.external) {
+        const { lock, kbId } = handle.external
+        const { stopExternalDevServer } = await import('@tnotesjs/ssg')
+        await stopExternalDevServer(lock, kbId)
+      }
+    } catch (error) {
+      // Keep the handle so a failed shutdown is visible and can be retried.
+      handle.stopping = false
+      this.emit(handle.state)
+      throw error
+    }
+    this.handles.delete(knowledgeBaseId)
+    const state = idle(handle.state)
+    this.emit(state)
+    return state
   }
 
   private emit(state: PreviewStateDto): void {

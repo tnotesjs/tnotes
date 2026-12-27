@@ -30,6 +30,21 @@ export function contextMenuTemplate(
     registerAccelerator: false,
     click: () => select(id)
   })
+  if (request.kind === 'toc') {
+    return [
+      { ...item('toc-refresh', '手动刷新'), enabled: !request.loading },
+      item('toc-toggle-numbering', request.showIndex ? '隐藏编号' : '显示编号'),
+      item('toc-toggle-all', request.allCollapsed ? '展开全部' : '折叠全部')
+    ]
+  }
+  if (request.kind === 'git') {
+    const enabled = request.initialized && !request.busy
+    return [
+      { ...item('git-refresh', '刷新 Git 状态'), enabled: !request.busy },
+      { ...item('git-pull', '拉取远端更新'), enabled },
+      { ...item('git-publish', '提交并推送'), enabled }
+    ]
+  }
   const creationAndDeletion: MenuItemConstructorOptions[] = [
     { type: 'separator' },
     item('add-before', '在上方添加'),

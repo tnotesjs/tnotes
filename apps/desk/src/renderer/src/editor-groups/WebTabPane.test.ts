@@ -11,11 +11,8 @@ afterEach(() => {
   Reflect.deleteProperty(window, 'desk')
 })
 
-it('temporarily hides native web views during tab drags and restores them without overriding modal suspension', async () => {
+function mountWebTab() {
   setActivePinia(createPinia())
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
-    new DOMRect(0, 0, 800, 600)
-  )
   const layout = vi.fn(async () => ({ ok: true, value: undefined }))
   Object.defineProperty(window, 'desk', {
     configurable: true,
@@ -42,6 +39,33 @@ it('temporarily hides native web views during tab drags and restores them withou
       active: true
     }
   })
+  return { wrapper, layout }
+}
+
+it('omits bounds from the hide request when switching away from a web tab', async () => {
+  const bounds = vi
+    .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+    .mockReturnValue(new DOMRect(0, 0, 800, 600))
+  const { wrapper, layout } = mountWebTab()
+  await flushPromises()
+  expect(layout).toHaveBeenLastCalledWith({
+    tabId: 'web-test',
+    visible: true,
+    bounds: { x: 0, y: 0, width: 800, height: 600 }
+  })
+
+  bounds.mockReturnValue(new DOMRect())
+  await wrapper.setProps({ active: false })
+  await flushPromises()
+  expect(layout).toHaveBeenLastCalledWith({ tabId: 'web-test', visible: false })
+  wrapper.unmount()
+})
+
+it('temporarily hides native web views during tab drags and restores them without overriding modal suspension', async () => {
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+    new DOMRect(0, 0, 800, 600)
+  )
+  const { wrapper, layout } = mountWebTab()
   await flushPromises()
   expect(layout).toHaveBeenLastCalledWith(expect.objectContaining({ visible: true }))
   const drag = useTabDragStore()

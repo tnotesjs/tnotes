@@ -15,26 +15,54 @@
           aria-label="筛选目录"
           placeholder="筛选标题或题号"
         /><button v-if="filter" type="button" @click="filter = ''">清空</button>
-        <button
-          type="button"
-          class="tn-sidebar-icon-button"
-          :aria-pressed="showIndex"
-          :aria-label="showIndex ? '隐藏笔记编号' : '显示笔记编号'"
-          :title="showIndex ? '隐藏笔记编号' : '显示笔记编号'"
-          @click="toggleNoteIndex"
+        <div
+          ref="moreControls"
+          class="tn-sidebar-more"
+          @focusout="onMoreFocusOut"
+          @keydown.esc="onMoreEscape"
         >
-          <SiteIcon name="noteIndex" />
-        </button>
-        <button
-          type="button"
-          class="tn-sidebar-icon-button"
-          :disabled="Boolean(filter.trim())"
-          :aria-label="allCollapsed ? '全部展开' : '全部收起'"
-          :title="allCollapsed ? '全部展开' : '全部收起'"
-          @click="toggleAll"
-        >
-          <SiteIcon name="foldAll" />
-        </button>
+          <button
+            ref="moreButton"
+            type="button"
+            class="tn-sidebar-icon-button"
+            aria-controls="site-sidebar-more"
+            :aria-expanded="moreOpen"
+            aria-label="更多目录操作"
+            title="更多目录操作"
+            @click="toggleMore"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <g fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="4" cy="12" r="1" />
+                <circle cx="12" cy="12" r="1" />
+                <circle cx="20" cy="12" r="1" />
+              </g>
+            </svg>
+          </button>
+          <div
+            v-show="moreOpen"
+            id="site-sidebar-more"
+            class="tn-sidebar-more-menu"
+            role="group"
+            aria-label="目录操作"
+          >
+            <button
+              type="button"
+              title="切换笔记标题前的编号"
+              @click="selectMoreAction(toggleNoteIndex)"
+            >
+              {{ showIndex ? '隐藏编号' : '显示编号' }}
+            </button>
+            <hr class="tn-sidebar-more-separator" />
+            <button
+              type="button"
+              :disabled="Boolean(filter.trim()) || groupKeys.length === 0"
+              @click="selectMoreAction(toggleAllCollapsed)"
+            >
+              {{ allCollapsed ? '展开全部' : '折叠全部' }}
+            </button>
+          </div>
+        </div>
       </div>
       <p v-if="visibleKeys?.size === 0" role="status">没有匹配的笔记</p>
     </div>
@@ -70,9 +98,6 @@
  * Sidebar shell: owns the scroll container, the collapse context, and the
  * session state that has to outlive a full document load.
  *
- * Refresh locates the current note itself, including when its group is
- * collapsed, so there is no separate focus button.
- *
  * No `<!-- -->` comments in the template: Vue SSR emits them verbatim into
  * every generated page.
  */
@@ -85,7 +110,6 @@ import {
   sidebarGroupKeys
 } from '../navigation'
 import SidebarTree from './SidebarTree.vue'
-import SiteIcon from './SiteIcon.vue'
 import { SIDEBAR_COLLAPSE_KEY, type SidebarCollapseContext } from '../sidebarContext'
 import {
   centredScrollTop,
@@ -113,6 +137,49 @@ const filter = ref('')
 /** Matches the server render: numbers are visible until stored preference says otherwise. */
 const showIndex = ref(true)
 
+const moreOpen = ref(false)
+const moreControls = ref<HTMLElement>()
+const moreButton = ref<HTMLButtonElement>()
+
+function toggleMore() {
+  moreOpen.value = !moreOpen.value
+  if (moreOpen.value) moreButton.value?.focus({ preventScroll: true })
+}
+
+function closeMoreAndFocus() {
+  moreOpen.value = false
+  moreButton.value?.focus({ preventScroll: true })
+}
+
+function selectMoreAction(action: () => void) {
+  closeMoreAndFocus()
+  action()
+}
+
+function onMoreFocusOut(event: FocusEvent) {
+  if (event.relatedTarget instanceof Node && !moreControls.value?.contains(event.relatedTarget)) {
+    moreOpen.value = false
+  }
+}
+
+function onMoreEscape(event: KeyboardEvent) {
+  if (!moreOpen.value) return
+  event.preventDefault()
+  event.stopPropagation()
+  closeMoreAndFocus()
+}
+
+watch(moreOpen, (open, _previous, onCleanup) => {
+  if (!open) return
+  function onOutsidePointerDown(event: PointerEvent) {
+    if (event.target instanceof Node && !moreControls.value?.contains(event.target)) {
+      moreOpen.value = false
+    }
+  }
+  document.addEventListener('pointerdown', onOutsidePointerDown, true)
+  onCleanup(() => document.removeEventListener('pointerdown', onOutsidePointerDown, true))
+})
+
 function toggleNoteIndex() {
   showIndex.value = !showIndex.value
   writeShowNoteIndex(props.base, showIndex.value)
@@ -131,46 +198,16 @@ watch(filter, async (value, previous) => {
 watch(
   () => [props.mobileOpen, props.desktopHidden],
   async () => {
+    moreOpen.value = false
     const scroller = scrollRef.value
     if (scroller?.clientHeight) lastVisibleScroll = scroller.scrollTop
     await nextTick()
     if (!scroller?.clientHeight) return
     scroller.scrollTop = filter.value.trim() ? scroller.scrollTop : lastVisibleScroll
-    if (!userBrowsed && stored.scrollTop === null && !filter.value.trim()) await locateActive()
+    if (!userBrowsed && storedScrollTop === null && !filter.value.trim()) scrollActiveIntoView()
   }
 )
 
-function collapseAll() {
-  for (const key of sidebarGroupKeys(props.items)) collapsed.add(key)
-  persist()
-}
-function expandAll() {
-  collapsed.clear()
-  persist()
-}
-
-/**
- * Collapse-all and expand-all were two buttons that could never both be right:
- * the tree is either fully collapsed or it is not. One toggle derives its label
- * and its target from that single fact, so the halves cannot disagree — and it
- * keeps desk's single "折叠/展开全部" glyph instead of a two-button row.
- */
-function toggleAll() {
-  if (allCollapsed.value) expandAll()
-  else collapseAll()
-}
-
-/**
- * Snapshotting the set rather than probing it with `has()` is deliberate: only
- * *iterating* subscribes to the collection's iteration key, and `clear()` fires
- * nothing else. A per-key probe would therefore survive an expand-all and leave
- * the toggle still offering "全部展开" for a tree that is wide open.
- */
-const collapsedKeys = computed(() => new Set(collapsed))
-const allCollapsed = computed(() => {
-  const keys = sidebarGroupKeys(props.items)
-  return keys.length > 0 && keys.every((key) => collapsedKeys.value.has(key))
-})
 let resizing = false
 let resizeLeft = 0
 function startResize(event: PointerEvent) {
@@ -205,9 +242,10 @@ const USER_SCROLL_EVENTS = ['wheel', 'touchmove', 'pointerdown', 'keydown'] as c
 
 const scrollRef = ref<HTMLElement>()
 
-// Read once, before any listener can rewrite it: `scrollTop === null` is what
-// tells this page to reveal the current note rather than restore a spot.
+// Read once, before any listener can rewrite it. A saved collapse set can
+// exist even when the reader hasn't scrolled.
 const stored = readSidebarState(props.base)
+const storedScrollTop = stored?.scrollTop ?? null
 
 /**
  * Seeded with the default view — every group but the current note's branch.
@@ -220,6 +258,21 @@ const stored = readSidebarState(props.base)
  * `onMounted`, where a real re-render happens.
  */
 const collapsed = reactive(new Set(collapsedByDefaultKeys(props.items, props.activeRoute)))
+const groupKeys = computed(() => sidebarGroupKeys(props.items))
+const allCollapsed = computed(() => {
+  // Track the whole set so clearing or changing a branch refreshes the label.
+  const keys = new Set(collapsed)
+  return groupKeys.value.length > 0 && groupKeys.value.every((key) => keys.has(key))
+})
+
+function toggleAllCollapsed() {
+  if (allCollapsed.value) {
+    collapsed.clear()
+  } else {
+    for (const key of groupKeys.value) collapsed.add(key)
+  }
+  persist()
+}
 
 /**
  * Only a scroll the reader performed themselves is worth restoring. A scroll we
@@ -228,7 +281,7 @@ const collapsed = reactive(new Set(collapsedByDefaultKeys(props.items, props.act
  * reader actually is.
  */
 let userBrowsed = false
-let lastVisibleScroll = stored.scrollTop ?? 0
+let lastVisibleScroll = storedScrollTop ?? 0
 
 function persist() {
   writeSidebarState(props.base, {
@@ -239,7 +292,7 @@ function persist() {
         ? scrollRef.value?.clientHeight
           ? scrollRef.value.scrollTop
           : lastVisibleScroll
-        : stored.scrollTop
+        : storedScrollTop
   })
 }
 
@@ -261,22 +314,9 @@ provide(SIDEBAR_COLLAPSE_KEY, collapseContext)
 const activeElement = () =>
   scrollRef.value?.querySelector<HTMLElement>('.tn-site-sidebar-link[aria-current="page"]') ?? null
 
-function isWithinViewport(element: HTMLElement) {
-  const scroller = scrollRef.value
-  if (!scroller) return true
-  const box = element.getBoundingClientRect()
-  // A collapsed ancestor leaves a zero-size box. Say so explicitly instead of
-  // relying on the container happening to sit below y=0, where `top >= view.top`
-  // would otherwise let a hidden node pass as visible.
-  if (box.height === 0) return false
-  const view = scroller.getBoundingClientRect()
-  return box.top >= view.top && box.bottom <= view.bottom
-}
-
 /**
- * The current note must never sit inside a collapsed branch — the reader has no
- * way to tell where they are. Only that path is reopened; every other collapse
- * the reader chose is left alone, and this never scrolls.
+ * On navigation, reveal the path to the new note without changing the state
+ * of any other branch.
  */
 async function revealActiveAncestry() {
   const active = activeElement()
@@ -295,10 +335,8 @@ function scrollActiveIntoView() {
   if (!scroller || !active) return
   const view = scroller.getBoundingClientRect()
   const box = active.getBoundingClientRect()
-  // A row the filter has hidden measures as an empty box, and centring on that
-  // would throw the sidebar somewhere arbitrary. The locate button is always
-  // available, so this case is now reachable.
-  if (box.height === 0) return
+  // Don't reposition for a hidden row or one that's already in view.
+  if (box.height === 0 || (box.top >= view.top && box.bottom <= view.bottom)) return
   scroller.scrollTop = centredScrollTop({
     scrollTop: scroller.scrollTop,
     clientHeight: scroller.clientHeight,
@@ -306,12 +344,6 @@ function scrollActiveIntoView() {
     targetTop: box.top - view.top,
     targetHeight: box.height
   })
-}
-
-async function locateActive() {
-  await revealActiveAncestry()
-  const active = activeElement()
-  if (active && !isWithinViewport(active)) scrollActiveIntoView()
 }
 
 let frame = 0
@@ -350,24 +382,20 @@ onMounted(async () => {
     }
     window.addEventListener('pagehide', flush)
 
-    // A reader who has already browsed this tab gets their own collapse set back;
-    // a fresh visit keeps the default. Either way this runs after hydration, so
-    // the re-render it triggers is real rather than a vdom/class mismatch.
-    if (stored.scrollTop !== null) {
+    // Apply the stored choice after hydration, independently of scroll position.
+    if (stored) {
       collapsed.clear()
       for (const key of stored.collapsed) collapsed.add(key)
     }
     await nextTick()
 
-    await revealActiveAncestry()
+    const [navigation] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[]
+    // A reload stays on the same note, so don't reopen a branch the reader folded.
+    if (!stored || navigation?.type !== 'reload') await revealActiveAncestry()
     // Restore beats locate: a saved offset is a position the reader picked, so
     // only a page with nothing to restore may scroll itself into place.
-    if (stored.scrollTop !== null) {
-      scroller.scrollTop = stored.scrollTop
-    } else {
-      const active = activeElement()
-      if (active && !isWithinViewport(active)) scrollActiveIntoView()
-    }
+    if (storedScrollTop !== null) scroller.scrollTop = storedScrollTop
+    else scrollActiveIntoView()
   }
   // Everything above is synchronous DOM mutation, so the sidebar is already
   // correct by the time the gate makes it visible again.

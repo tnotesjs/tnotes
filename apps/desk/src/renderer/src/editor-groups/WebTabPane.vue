@@ -36,13 +36,20 @@ function applyState(next: WebTabState): void {
 
 async function updateLayout(): Promise<void> {
   if (!ready.value || !viewport.value) return
+  const tabId = props.tab.id
   const rect = viewport.value.getBoundingClientRect()
-  await window.desk.web.layout({
-    tabId: props.tab.id,
-    visible:
-      props.active && !editor.webViewsSuspended && !drag.tabId && rect.width > 0 && rect.height > 0,
-    bounds: { x: rect.left, y: rect.top, width: rect.width, height: rect.height }
-  })
+  const visible =
+    props.active && !editor.webViewsSuspended && !drag.tabId && rect.width > 0 && rect.height > 0
+  // Hidden panes can have zero bounds. Only a show request needs valid geometry.
+  await window.desk.web.layout(
+    visible
+      ? {
+          tabId,
+          visible: true,
+          bounds: { x: rect.left, y: rect.top, width: rect.width, height: rect.height }
+        }
+      : { tabId, visible: false }
+  )
 }
 
 async function createView(): Promise<void> {

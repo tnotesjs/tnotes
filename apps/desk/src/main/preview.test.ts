@@ -7,7 +7,8 @@ const mocks = vi.hoisted(() => {
 })
 
 vi.mock('@tnotesjs/ssg', () => ({
-  resolveConfig: async () => ({ base: '/', port: 5199 }),
+  resolveConfig: async (root: string) => ({ base: '/', port: 5199, root, kbId: 'site-id' }),
+  stopExternalDevServer: vi.fn(async () => undefined),
   isDevServerAlreadyRunningError: (error: unknown) =>
     typeof error === 'object' &&
     error !== null &&
@@ -27,6 +28,8 @@ vi.mock('@tnotesjs/ssg', () => ({
 
 vi.mock('./log', () => ({ deskLog: vi.fn() }))
 
+import { createDevServer, stopExternalDevServer } from '@tnotesjs/ssg'
+
 import { PreviewManager } from './preview'
 
 /** 等 beginStart 走到 createDevServer（resolveConfig 是异步的） */
@@ -37,9 +40,23 @@ async function waitForStartCall(): Promise<void> {
 }
 
 afterEach(() => {
+  vi.clearAllMocks()
   mocks.servers.length = 0
   mocks.resolvers.length = 0
 })
+
+const externalLock = { root: '/repo', pid: 4321, port: 10107, url: 'http://127.0.0.1:10107/' }
+
+function existingServer(): void {
+  vi.mocked(createDevServer).mockRejectedValueOnce(
+    Object.assign(new Error(`本知识库的开发预览已在运行：${externalLock.url}`), {
+      code: 'DEV_SERVER_ALREADY_RUNNING',
+      url: externalLock.url,
+      port: externalLock.port,
+      lock: externalLock
+    })
+  )
+}
 
 describe('PreviewManager 启停竞态', () => {
   it('并发点击预览只启动一个 dev server', async () => {
@@ -83,14 +100,7 @@ describe('PreviewManager 启停竞态', () => {
   })
 
   it('SSG 报告本库预览已在运行时复用现有地址', async () => {
-    const { createDevServer } = await import('@tnotesjs/ssg')
-    vi.mocked(createDevServer).mockRejectedValueOnce(
-      Object.assign(new Error('本知识库的开发预览已在运行：http://127.0.0.1:10107/'), {
-        code: 'DEV_SERVER_ALREADY_RUNNING',
-        url: 'http://127.0.0.1:10107/',
-        port: 10107
-      })
-    )
+    existingServer()
 
     const manager = new PreviewManager()
     const started = await manager.start('kb', 'kb', '/repo')
@@ -98,5 +108,50 @@ describe('PreviewManager 启停竞态', () => {
     expect(started.state.port).toBe(10107)
     expect(started.url).toBe('http://localhost:10107/')
     expect(mocks.servers).toHaveLength(0)
+  })
+
+  it('显式停止外部预览，等待进程及锁清理后才允许重新启动', async () => {
+    existingServer()
+    const manager = new PreviewManager()
+    await manager.start('kb', 'kb', '/repo')
+
+    let finish!: () => void
+    vi.mocked(stopExternalDevServer).mockImplementationOnce(
+      () => new Promise<void>((resolve) => (finish = resolve))
+    )
+    const stopping = manager.stop('kb')
+    const duplicateStop = manager.stop('kb')
+    const restarting = manager.start('kb', 'kb', '/repo')
+
+    await vi.waitFor(() => expect(stopExternalDevServer).toHaveBeenCalledOnce())
+    expect(stopExternalDevServer).toHaveBeenCalledWith(externalLock, 'site-id')
+    expect(createDevServer).toHaveBeenCalledOnce()
+
+    finish()
+    expect((await stopping).status).toBe('idle')
+    expect((await duplicateStop).status).toBe('idle')
+    await waitForStartCall()
+    mocks.resolvers[0]()
+    expect((await restarting).state.port).toBe(5199)
+  })
+
+  it('停止失败保留外部预览状态以便重试', async () => {
+    existingServer()
+    const manager = new PreviewManager()
+    await manager.start('kb', 'kb', '/repo')
+    vi.mocked(stopExternalDevServer).mockRejectedValueOnce(new Error('port ownership changed'))
+
+    await expect(manager.stop('kb')).rejects.toThrow('port ownership changed')
+    expect(manager.list()[0]?.status).toBe('ready')
+    expect((await manager.stop('kb')).status).toBe('idle')
+  })
+
+  it('工作区切换只解除外部预览关联，不终止终端启动的进程', async () => {
+    existingServer()
+    const manager = new PreviewManager()
+    await manager.start('kb', 'kb', '/repo')
+    await manager.stopAll()
+    expect(manager.list()).toHaveLength(0)
+    expect(stopExternalDevServer).not.toHaveBeenCalled()
   })
 })

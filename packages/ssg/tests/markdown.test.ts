@@ -311,34 +311,54 @@ describe('Markdown compatibility helpers', () => {
     expect(html).toContain('tn-alert-icon')
   })
 
-  it('renders a nested callout and mermaid inside a tip as source', async () => {
-    const compiler = await createMarkdownCompiler(compilerConfig)
-    const { html } = compiler.compile(
-      [
-        ':::: tip',
-        '',
-        '::: warning',
-        '',
-        '内层',
-        '',
-        ':::',
-        '',
-        '```mermaid',
-        'graph TD',
-        '```',
-        '',
-        '::::'
-      ].join('\n'),
-      'n.md',
-      '/n',
-      'n'
-    )
-    expect(html).toContain('class="tn-custom-block tip"')
-    expect(html).not.toContain('tn-custom-block warning')
-    expect(html).not.toContain('data-tn-island="mermaid"')
-    expect(html).toContain('::: warning')
-    expect(html).toContain('graph TD')
-  })
+  it.each(['commonmark', 'visual'] as const)(
+    'renders a nested callout and mermaid inside a tip as source (%s)',
+    async (lineBreaks) => {
+      const compiler = await createMarkdownCompiler({
+        ...compilerConfig,
+        markdown: { ...compilerConfig.markdown, lineBreaks }
+      })
+      const { html } = compiler.compile(
+        [
+          ':::: tip',
+          '',
+          '::: warning',
+          '',
+          '内层',
+          '',
+          ':::',
+          '',
+          '```mermaid',
+          'graph TD',
+          '```',
+          '',
+          '::::'
+        ].join('\n'),
+        'n.md',
+        '/n',
+        'n'
+      )
+      expect(html).toContain('class="tn-custom-block tip"')
+      expect(html).not.toContain('tn-custom-block warning')
+      expect(html).not.toContain('data-tn-island="mermaid"')
+      expect(html).toContain('::: warning')
+      expect(html).toContain('graph TD')
+      const managedSources = html.match(
+        /<pre class="tn-container-source" data-tn-visual-block="">/g
+      )
+      if (lineBreaks === 'visual') {
+        expect(managedSources).toHaveLength(2)
+        expect([...html.matchAll(/--tn-blank-rows:(\d+)/g)].map((match) => match[1])).toEqual([
+          '1',
+          '1',
+          '1'
+        ])
+      } else {
+        expect(managedSources).toBeNull()
+        expect(html).not.toContain('tn-blank-line')
+      }
+    }
+  )
 
   it('emits hydratable island hosts for mermaid, mindmap, and code', async () => {
     const compiler = await createMarkdownCompiler(compilerConfig)

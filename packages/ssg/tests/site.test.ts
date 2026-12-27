@@ -77,6 +77,10 @@ id: 00000000-0000-4000-8000-000000000002
 ---
 # 指南
 
+## 示例
+
+### 细节
+
 [回首页](/)
 
 <BilibiliVideo id="BV17H4y1p7DD" />
@@ -195,6 +199,47 @@ describe('static site build', () => {
     expect(home).toContain('>指南<')
     expect(home).not.toContain('✅')
     expect(home).not.toContain('⏰')
+  })
+
+  it('keeps the sidebar filter beside one closed More control in the static page', () => {
+    const home = fs.readFileSync(dist('index.html'), 'utf8')
+    expect(home).toMatch(
+      /<input\b[^>]*aria-label="筛选目录"[^>]*>[\s\S]*?<button\b[^>]*aria-controls="site-sidebar-more"[^>]*aria-expanded="false"/
+    )
+    const menu = home.match(/<div\b[^>]*id="site-sidebar-more"[^>]*>[\s\S]*?<\/div>/)?.[0]
+    expect(menu).toMatch(/^[^>]+style="display:none;"/)
+    expect(menu).not.toContain('<svg')
+    expect(menu?.match(/<button\b/g)).toHaveLength(2)
+    expect(menu).toMatch(
+      /隐藏编号\s*<\/button>\s*<hr[^>]*>\s*<button[^>]*>\s*展开全部\s*<\/button>\s*<\/div>$/
+    )
+  })
+
+  it('prerenders the shared outline rail, its anchor targets, and matching toggle styles', () => {
+    const note = fs.readFileSync(dist('notes/2.html'), 'utf8')
+    expect(note).toContain('class="note-outline-frame" data-mode="rail"')
+    expect(note).toMatch(/class="(?=[^"]*\bnote-outline__tick\b)(?=[^"]*\bis-active\b)[^"]+"/)
+    expect(note).toContain(`href="#${encodeURIComponent('示例')}"`)
+
+    const toggle = note.match(/<button[^>]*class="tn-outline-toggle"[^>]*>/)?.[0] ?? ''
+    const scopeIds = [...toggle.matchAll(/data-v-[a-f\d]+/g)].map(([scope]) => scope)
+    const css = fs
+      .readdirSync(dist('_chunks'))
+      .filter((name) => name.endsWith('.css'))
+      .map((name) => fs.readFileSync(dist('_chunks', name), 'utf8'))
+      .join('\n')
+    expect(scopeIds.some((scope) => css.includes(`.tn-outline-toggle[${scope}]`))).toBe(true)
+  })
+
+  it('keeps search before GitHub and renders an icon for automatic theme by default', () => {
+    const html = fs.readFileSync(dist('index.html'), 'utf8')
+    expect(html).toMatch(/tn-site-search-button[\s\S]*tn-site-repo-link/)
+    const themeButton = html.match(
+      /<button[^>]*class="tn-site-theme-button"[^>]*>[\s\S]*?<\/button>/
+    )?.[0]
+    expect(themeButton).toContain('data-theme-mode="auto"')
+    expect(themeButton).toContain('title="当前：自动，点击切换为浅色"')
+    expect(themeButton).toMatch(/>\s*<svg[^>]*aria-hidden="true"[^>]*>[\s\S]*<\/svg>\s*<\/button>$/)
   })
 
   it('SSR 出来的目录只展开当前笔记所在的分支', () => {
@@ -394,6 +439,23 @@ id: 00000000-0000-4000-8000-000000000099
     const homeScript = home.match(/<script type="module" src="([^"]+)"><\/script>/)?.[1]
     const guideScript = guide.match(/<script type="module" src="([^"]+)"><\/script>/)?.[1]
     expect(homeScript).toBe(guideScript)
+  })
+
+  it('ships scoped styles matching the prerendered outline toggle and its icon', () => {
+    const guide = fs.readFileSync(dist('notes/2.html'), 'utf8')
+    const toggle = guide.match(
+      /<button\b[^>]*class="tn-outline-toggle"[^>]*>[\s\S]*?<\/button>/
+    )?.[0]
+    const scope = toggle?.match(/^<button\b[^>]*\b(data-v-[\da-f]+)\b/)?.[1]
+    expect(scope).toBeDefined()
+    expect(toggle).toMatch(new RegExp(`<svg\\b[^>]*\\b${scope}\\b`))
+
+    const css = Array.from(
+      guide.matchAll(/<link rel="stylesheet" href="\/fixture\/([^"]+\.css)" \/>/g),
+      ([, file]) => fs.readFileSync(dist(file!), 'utf8')
+    ).join('\n')
+    expect(css).toContain(`.tn-outline-toggle[${scope}]`)
+    expect(css).toContain(`.tn-outline-toggle svg[${scope}]`)
   })
 
   it('emits a serialized local-search index', () => {

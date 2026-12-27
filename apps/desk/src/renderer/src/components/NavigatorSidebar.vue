@@ -14,8 +14,10 @@ import { flatPinnedNotes, listsEqual, prunePinIds } from '../../../shared/pinLis
 import { isTocDrag, noteFromTocDrag } from '../../../shared/tocDrag'
 import { useEditorStore } from '../stores/editor'
 import { useWorkspaceStore } from '../stores/workspace'
+import { resultValue } from '../stores/workspace/helpers'
 
 import type {
+  ContextMenuAction,
   DeskTocNode,
   KbDemoEntryDto,
   NavigatorSidebarMenuAction
@@ -204,43 +206,11 @@ function confirmBatchDelete(): void {
   emit('requestBatchDelete', noteUuids)
 }
 
-const sectionMenu = ref<'git' | 'toc' | null>(null)
-const sectionMenuPos = ref({ top: 0, left: 0 })
-
-function toggleSectionMenu(kind: 'git' | 'toc', event: MouseEvent): void {
-  const button = event.currentTarget
-  if (!(button instanceof HTMLElement)) return
-  if (sectionMenu.value === kind) {
-    sectionMenu.value = null
-    return
-  }
-  const rect = button.getBoundingClientRect()
-  sectionMenuPos.value = { top: rect.bottom + 4, left: Math.max(8, rect.right - 168) }
-  sectionMenu.value = kind
-}
-
-function closeSectionMenu(): void {
-  sectionMenu.value = null
-}
-
-function onSectionMenuPointerDown(event: PointerEvent): void {
-  if (!sectionMenu.value) return
-  const target = event.target
-  if (target instanceof Element && target.closest('.section-menu, .heading-menu-button')) return
-  sectionMenu.value = null
-}
-
-function onWindowKeydown(event: KeyboardEvent): void {
-  if (sectionMenu.value && event.key === 'Escape') {
-    event.preventDefault()
-    sectionMenu.value = null
-    return
-  }
-  onBatchEscape(event)
-}
+const activeSectionMenu = ref<'git' | 'toc' | null>(null)
+const tocRefreshing = ref(false)
 
 function onBatchEscape(event: KeyboardEvent): void {
-  if (!batchDeleting.value || event.key !== 'Escape') return
+  if (activeSectionMenu.value || !batchDeleting.value || event.key !== 'Escape') return
   if (document.querySelector('.dialog-backdrop')) return
   const target = event.target
   if (
@@ -276,8 +246,7 @@ function onNoteDragPointerUp(): void {
 }
 
 onMounted(() => {
-  window.addEventListener('keydown', onWindowKeydown)
-  window.addEventListener('pointerdown', onSectionMenuPointerDown, true)
+  window.addEventListener('keydown', onBatchEscape)
   window.addEventListener('dragend', endNoteDrag, true)
   window.addEventListener('pointerup', onNoteDragPointerUp, true)
 })
@@ -292,8 +261,7 @@ watch([() => query.value, () => store.selectedKnowledgeBaseId], () => {
 
 onUnmounted(() => {
   if (searchTimer) clearTimeout(searchTimer)
-  window.removeEventListener('keydown', onWindowKeydown)
-  window.removeEventListener('pointerdown', onSectionMenuPointerDown, true)
+  window.removeEventListener('keydown', onBatchEscape)
   window.removeEventListener('dragend', endNoteDrag, true)
   window.removeEventListener('pointerup', onNoteDragPointerUp, true)
 })
@@ -317,8 +285,67 @@ const gitState = computed(() =>
 )
 const tocShowIndex = showNoteIndex
 
-function toggleNoteIndex(): void {
-  toggleShowNoteIndex()
+async function chooseSectionMenuAction(kind: 'toc' | 'git'): Promise<ContextMenuAction | null> {
+  activeSectionMenu.value = kind
+  try {
+    return resultValue(
+      await window.desk.app.showContextMenu(
+        kind === 'toc'
+          ? {
+              kind,
+              loading: store.loading || tocRefreshing.value,
+              showIndex: tocShowIndex.value,
+              allCollapsed: tocListRef.value?.allCollapsed ?? false
+            }
+          : {
+              kind,
+              busy: Boolean(gitState.value?.busy),
+              initialized: Boolean(gitState.value?.initialized)
+            }
+      )
+    )
+  } finally {
+    activeSectionMenu.value = null
+  }
+}
+
+async function openSectionMenu(kind: 'toc' | 'git'): Promise<void> {
+  const knowledgeBaseId = store.selectedKnowledgeBaseId
+  if (!knowledgeBaseId || activeSectionMenu.value) return
+  try {
+    const action = await chooseSectionMenuAction(kind)
+    if (store.selectedKnowledgeBaseId !== knowledgeBaseId) return
+
+    const git = gitState.value
+    switch (action) {
+      case 'toc-refresh':
+        if (store.loading || tocRefreshing.value) return
+        tocRefreshing.value = true
+        try {
+          await store.reloadKnowledgeBase()
+        } finally {
+          tocRefreshing.value = false
+        }
+        break
+      case 'toc-toggle-numbering':
+        toggleShowNoteIndex()
+        break
+      case 'toc-toggle-all':
+        tocListRef.value?.toggleAllCollapsed()
+        break
+      case 'git-refresh':
+        if (!git?.busy) await store.refreshGit(knowledgeBaseId)
+        break
+      case 'git-pull':
+        if (git?.initialized && !git.busy) await store.pullGit(knowledgeBaseId)
+        break
+      case 'git-publish':
+        if (git?.initialized && !git.busy) store.requestGitPublish(knowledgeBaseId)
+        break
+    }
+  } catch (cause) {
+    store.error = cause instanceof Error ? cause.message : String(cause)
+  }
 }
 
 const pinnedNotes = computed(() => {
@@ -477,10 +504,6 @@ function showNoteMenu(noteUuid: string): void {
 function showFilePathMenu(path: string): void {
   if (!store.selectedKnowledgeBaseId) return
   void window.desk.ide.showFileMenu(store.selectedKnowledgeBaseId, path)
-}
-
-function toggleTocBatch(): void {
-  tocListRef.value?.toggleAllCollapsed()
 }
 
 async function revealKnowledgeBase(): Promise<void> {
@@ -778,7 +801,6 @@ async function openHeaderMenu(): Promise<void> {
           class="navigator-body"
           @dragover.capture="onNavigatorDragOver"
           @drop.capture="onNavigatorDrop"
-          @scroll="closeSectionMenu"
         >
           <section v-if="store.knowledgeBase.health !== 'ready'" class="diagnostics">
             <strong>配置异常，当前知识库只读</strong>
@@ -829,8 +851,8 @@ async function openHeaderMenu(): Promise<void> {
                 class="menu-button heading-menu-button"
                 aria-label="目录操作"
                 aria-haspopup="menu"
-                :aria-expanded="sectionMenu === 'toc'"
-                @click="toggleSectionMenu('toc', $event)"
+                :aria-expanded="activeSectionMenu === 'toc'"
+                @click="openSectionMenu('toc')"
               >
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <g fill="none" stroke="currentColor" stroke-width="2">
@@ -948,7 +970,7 @@ async function openHeaderMenu(): Promise<void> {
       </div>
 
       <div v-else-if="navigatorView === 'git'" class="navigator-view git-view">
-        <div class="navigator-body" @scroll="closeSectionMenu">
+        <div class="navigator-body">
           <section class="changes-section">
             <div class="section-heading git-heading">
               <span class="section-toggle static">
@@ -961,8 +983,8 @@ async function openHeaderMenu(): Promise<void> {
                 class="menu-button heading-menu-button"
                 aria-label="变更操作"
                 aria-haspopup="menu"
-                :aria-expanded="sectionMenu === 'git'"
-                @click="toggleSectionMenu('git', $event)"
+                :aria-expanded="activeSectionMenu === 'git'"
+                @click="openSectionMenu('git')"
               >
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <g fill="none" stroke="currentColor" stroke-width="2">
@@ -1135,95 +1157,6 @@ async function openHeaderMenu(): Promise<void> {
     </template>
 
     <div v-else class="column-empty">从左侧选择一个知识库</div>
-    <Teleport to="body">
-      <div
-        v-if="sectionMenu"
-        class="section-menu"
-        role="menu"
-        :style="{ top: `${sectionMenuPos.top}px`, left: `${sectionMenuPos.left}px` }"
-      >
-        <template v-if="sectionMenu === 'git'">
-          <button
-            type="button"
-            role="menuitem"
-            :disabled="Boolean(gitState?.busy)"
-            @click="
-              () => {
-                closeSectionMenu()
-                store.refreshGit(store.selectedKnowledgeBaseId ?? undefined)
-              }
-            "
-          >
-            刷新 Git 状态
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            :disabled="!gitState?.initialized || Boolean(gitState?.busy)"
-            @click="
-              () => {
-                closeSectionMenu()
-                store.pullGit(store.selectedKnowledgeBaseId!)
-              }
-            "
-          >
-            拉取远端更新
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            :disabled="!gitState?.initialized || Boolean(gitState?.busy)"
-            @click="
-              () => {
-                closeSectionMenu()
-                store.requestGitPublish(store.selectedKnowledgeBaseId!)
-              }
-            "
-          >
-            提交并推送
-          </button>
-        </template>
-        <template v-else>
-          <button
-            type="button"
-            role="menuitem"
-            :disabled="store.loading"
-            @click="
-              () => {
-                closeSectionMenu()
-                store.reloadKnowledgeBase()
-              }
-            "
-          >
-            手动刷新目录
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            @click="
-              () => {
-                closeSectionMenu()
-                toggleNoteIndex()
-              }
-            "
-          >
-            {{ tocShowIndex ? '隐藏笔记编号' : '显示笔记编号' }}
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            @click="
-              () => {
-                closeSectionMenu()
-                toggleTocBatch()
-              }
-            "
-          >
-            折叠/展开全部
-          </button>
-        </template>
-      </div>
-    </Teleport>
   </aside>
 </template>
 
@@ -1814,40 +1747,6 @@ button.section-heading {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.section-menu {
-  position: fixed;
-  z-index: 40;
-  min-width: 148px;
-  padding: 4px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--raised);
-  box-shadow: 0 12px 32px rgb(0 0 0 / 28%);
-}
-
-.section-menu button {
-  display: block;
-  width: 100%;
-  padding: 6px 10px;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--text);
-  text-align: left;
-  font-family: inherit;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.section-menu button:hover:not(:disabled) {
-  background: var(--hover);
-}
-
-.section-menu button:disabled {
-  opacity: 0.4;
-  cursor: default;
 }
 
 .change-group-toggle em {

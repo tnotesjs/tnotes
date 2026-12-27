@@ -1,19 +1,18 @@
 /**
- * Whether a note renders differently under `commonmark` and `visual` line
- * breaks: it has a soft line break inside a paragraph, list item or quote, a
- * run of 2+ blank lines between top-level blocks, or any blank line in a
- * callout body. A line scan,
- * not a parse, so the kb settings page can count affected notes cheaply; it
- * mirrors the rules of `@tnotesjs/ui/line-breaks`.
+ * Estimate whether switching the rendered layout visibly affects a note:
+ * soft breaks, source gaps, heading geometry and structural block edges.
+ * The settings count uses a cheap line scan, not the Markdown compiler.
  */
 
 const FENCE_OPEN = /^\s*(`{3,}|~{3,})/
 const MATH_FENCE = /^\s*\$\$\s*$/
 const CONTAINER_OPEN = /^\s*:{3,}\s*([\w-]+)/
 const CONTAINER_CLOSE = /^\s*:{3,}\s*$/
-const CALLOUT = /^(?:info|tip|warning|danger|details)$/
+const CALLOUT = /^(?:quote|tip|warning|danger|details)$/
 const LIST_ITEM = /^\s*(?:[-*+]|\d{1,9}[.)])(?:\s+|$)/
 const QUOTE = /^\s*>\s?/
+const ATX_HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/
+const SETEXT_UNDERLINE = /^ {0,3}(?:=+|-+)[ \t]*$/
 /** Lines that are blocks of their own, never paragraph text. */
 const NOT_TEXT =
   /^\s*(?:#{1,6}(?:\s|$)|[-*_](?:\s*[-*_]){2,}\s*$|=+\s*$|\||<|\[[^\]]+\]:\s|!?\[\[|\$\$|`{3,}|~{3,}|:{3,})/
@@ -71,10 +70,26 @@ export function isLineBreakSensitive(source: string): boolean {
     const indented = /^\s/.test(line)
     const listLine = LIST_ITEM.test(unquoted(line)) || (previousInList && indented)
     if (
-      blankRun >= (inCallout ? 1 : 2) &&
+      spaced &&
+      !(previousInList && indented) &&
+      (ATX_HEADING.test(line) ||
+        (blankRun === 0 &&
+          previous !== null &&
+          textOf(previous) !== null &&
+          SETEXT_UNDERLINE.test(line)))
+    ) {
+      return true
+    }
+
+    if (blankRun > 0 && previous !== null && spaced && !(previousInList && listLine)) {
+      return true
+    }
+
+    if (
       previous !== null &&
       spaced &&
-      !(previousInList && listLine)
+      !inCallout &&
+      (FENCE_OPEN.test(line) || FENCE_OPEN.test(previous) || (!previousInList && listLine))
     ) {
       return true
     }

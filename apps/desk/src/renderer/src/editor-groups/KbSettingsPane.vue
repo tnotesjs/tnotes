@@ -478,15 +478,15 @@ onUnmounted(() => {
             <span>所见即所得换行（写入 tnotes.json → markdown.lineBreaks）</span>
           </label>
           <p class="hint line-breaks-hint">
-            开启后站点和卡片里单个换行就是换行，多出来的空行按编辑器里的高度保留；关闭为标准
-            Markdown（单换行并成空格，连续空行合并）。GitHub 上直接看 .md 始终是标准
+            开启后站点和卡片保留段内单换行，块之间每条源码空行占一个正文行高，站点的正文标题也沿用编辑器的行高和留白。关闭时按标准
+            Markdown 排版，用紧凑段距分隔内容。GitHub 上直接看 .md 始终是标准
             Markdown，需要两边都换行可用单独一行的 <code>&lt;br&gt;</code>。
           </p>
           <p v-if="lineBreaksChanged" class="hint warn">
             <template v-if="loaded!.lineBreakImpact > 0">
-              保存后约 {{ loaded!.lineBreakImpact }} 篇笔记的渲染会变化（含单换行或连续空行）
+              保存后约 {{ loaded!.lineBreakImpact }} 篇笔记的版式会变化（换行、块间距或标题）
             </template>
-            <template v-else>没有笔记的渲染会因此变化</template>
+            <template v-else>暂未检测到版式会变化的笔记</template>
           </p>
         </div>
       </section>

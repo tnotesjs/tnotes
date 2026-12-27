@@ -39,22 +39,30 @@
   --tn-c-task-check-bg: #ffffff;
   --tn-shadow-2: 0 4px 12px rgba(0, 0, 0, 0.12);
   --tn-font-sans:
-    'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Helvetica Neue', Helvetica, Arial,
-    sans-serif, 'Segoe UI', 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji';
+    'Inter', -apple-system, BlinkMacSystemFont, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
+    'Segoe UI Symbol', 'Noto Color Emoji';
   --tn-font-mono: 'SFMono-Regular', 'Cascadia Code', 'Roboto Mono', Consolas, monospace;
   --tn-prose-size: 15px;
   --tn-prose-line-height: 26.1px;
   --tn-heading-weight: 600;
   --tn-heading-1-size: 32px;
   --tn-heading-1-line: 40px;
+  --tn-heading-1-pad-top: 20px;
+  --tn-heading-1-pad-bottom: 6px;
   --tn-heading-2-size: 24px;
   --tn-heading-2-line: 32px;
+  --tn-heading-2-pad-top: 18px;
+  --tn-heading-2-pad-bottom: 4px;
   --tn-heading-3-size: 20px;
   --tn-heading-3-line: 28px;
+  --tn-heading-3-pad-top: 14px;
+  --tn-heading-3-pad-bottom: 2px;
   --tn-heading-4-size: 18px;
   --tn-heading-4-line: 24px;
+  --tn-heading-4-pad-top: 12px;
   --tn-heading-5-size: 16px;
   --tn-heading-5-line: 24px;
+  --tn-heading-5-pad-top: 10px;
   --tn-heading-6-size: 16px;
   --tn-heading-6-line: 24px;
   color-scheme: light;

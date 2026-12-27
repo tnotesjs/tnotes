@@ -73,6 +73,8 @@ interface MarkdownEditorHandle {
   /** 「查看」固定上下文：重新选出固定时的范围并滚到可见 */
   revealPinnedAnchor?(anchor: EditorSelectionAnchor): boolean
   flush(): void
+  hasOutlineHeadings?(): boolean
+  canPinOutline?(): boolean
   /** 侧栏改 description 时走编辑器事务，保留撤销栈 */
   getView?: () => {
     state: { doc: { toString(): string; length: number } }
@@ -171,31 +173,19 @@ const propertiesOpen = computed(() => {
   return tab.noteAssetsVisible === true
 })
 
-const outlineVisible = computed(() => {
+const outlinePinned = computed(() => {
   const located = findTab(editor.layout, props.tab.id)
   const tab = located?.tab.type === 'note' ? located.tab : props.tab
   return tab.outlineVisible !== false
 })
 
-const hasOutlineHeadings = ref(false)
-let outlineHeadingTimer: ReturnType<typeof setTimeout> | null = null
+function toggleOutline(): void {
+  editor.toggleNoteOutlineVisible(props.tab.id)
+}
 
-watch(
-  () => session.value?.content ?? '',
-  (content, previous) => {
-    if (outlineHeadingTimer) clearTimeout(outlineHeadingTimer)
-    const apply = (): void => {
-      outlineHeadingTimer = null
-      hasOutlineHeadings.value = documentHasHeadings(content)
-    }
-    if (previous === undefined) {
-      apply()
-      return
-    }
-    outlineHeadingTimer = setTimeout(apply, 200)
-  },
-  { immediate: true }
-)
+function collapseOutline(): void {
+  editor.setNoteOutlineVisible(props.tab.id, false)
+}
 
 const frontmatterFields = computed(() => readFrontmatterFields(session.value?.content ?? ''))
 const descriptionDraft = ref('')
@@ -500,7 +490,6 @@ watch(
 )
 
 onUnmounted(() => {
-  if (outlineHeadingTimer) clearTimeout(outlineHeadingTimer)
   if (props.active) registerHeadingFoldRunner(null)
   if (props.active) registerHeadingNumberActions(null)
   if (props.active) registerViewToggleRunner(null)
@@ -601,15 +590,19 @@ async function insertCanvas(): Promise<void> {
 /** 系统菜单：页宽、目录、资源、设置。文案由主进程按当前状态生成。 */
 async function showLayoutMenu(): Promise<void> {
   try {
+    const hasHeadings =
+      markdownEditor.value?.hasOutlineHeadings?.() ??
+      documentHasHeadings(session.value?.content ?? '')
+    const canPin = markdownEditor.value?.canPinOutline?.() ?? true
     const action = resultValue(
       await window.desk.app.showContextMenu({
         kind: 'note-layout',
         pageWidth: props.tab.pageWidth,
-        outline: hasOutlineHeadings.value ? (outlineVisible.value ? 'shown' : 'hidden') : null
+        outline: hasHeadings && canPin ? (outlinePinned.value ? 'shown' : 'hidden') : null
       })
     )
     if (action === 'toggle-page-width') editor.toggleNotePageWidth(props.tab.id)
-    else if (action === 'toggle-outline') editor.toggleNoteOutlineVisible(props.tab.id)
+    else if (action === 'toggle-outline') toggleOutline()
     else if (action === 'select-note-assets') openSide('assets')
     else if (action === 'select-note-settings') openSide('settings')
   } catch (cause) {
@@ -816,7 +809,7 @@ function openLink(url: string): void {
           :note-rel-path="session.document.relPath"
           :active="active"
           :page-width="tab.pageWidth"
-          :outline-visible="outlineVisible"
+          :outline-pinned="outlinePinned"
           @change="updateContent"
           @open-link="openLink"
           @open-note="workspace.openNoteByUuid(tab.knowledgeBaseId, $event)"
@@ -824,6 +817,8 @@ function openLink(url: string): void {
           @insert-canvas="insertCanvas"
           @heading-level-change="headingLevel = $event"
           @selection-change="handleEditorSelection"
+          @toggle-outline="toggleOutline"
+          @collapse-outline="collapseOutline"
         />
       </div>
       <aside

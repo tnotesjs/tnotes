@@ -239,8 +239,7 @@ export class WorkspaceManager {
         packageJson: request.packageJson,
         githubPages: request.githubPages,
         readme: request.readme,
-        gitInit: request.gitInit,
-        lineBreaks: 'visual'
+        gitInit: request.gitInit
       }
     })
     this.mutationEffects().markInternalWrites(created.rootPath, [

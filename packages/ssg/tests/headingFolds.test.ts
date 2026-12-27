@@ -75,3 +75,28 @@ it('does not offer empty sections and restores content on teardown', () => {
   controls!.destroy()
   expect(document.querySelectorAll('button,[hidden]')).toHaveLength(0)
 })
+
+it('uses compiled visual section boundaries without reparenting gaps or raw headings', () => {
+  setup(
+    '<div class="tn-prose tn-prose-visual">' +
+      '<h2>A</h2><div class="tn-heading-body"><h3>B</h3>' +
+      '<div class="tn-heading-body"><p id="target">body</p><div class="tn-blank-line"></div></div></div>' +
+      '<h2>C</h2><section><h3>Raw heading</h3><p>raw</p></section></div>'
+  )
+  expect(document.querySelectorAll('button')).toHaveLength(2)
+  expect(document.querySelectorAll('.tn-heading-body')).toHaveLength(2)
+  const gap = document.querySelector('.tn-blank-line')!
+  const target = document.querySelector('#target')!
+  const owner = target.parentElement!
+  expect(gap.parentElement).toBe(owner)
+  button('折叠 B').click()
+  expect(gap.closest('[hidden]')).toBe(owner)
+  expect(button('折叠 A')).toBeTruthy()
+  controls!.toggleAll()
+  expect(gap.closest('[hidden]')).toBeNull()
+  controls!.toggleAll()
+  expect(document.querySelectorAll('.tn-heading-body[hidden]')).toHaveLength(2)
+  controls!.reveal(target)
+  expect(gap.closest('[hidden]')).toBeNull()
+  expect(document.querySelector('section > h3 + p')).not.toBeNull()
+})

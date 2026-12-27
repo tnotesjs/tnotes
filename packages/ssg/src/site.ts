@@ -11,6 +11,7 @@ import {
   build as viteBuild,
   createServer as createViteServer,
   preview as vitePreview,
+  searchForWorkspaceRoot,
   type Manifest,
   type PreviewServer,
   type ViteDevServer
@@ -36,6 +37,7 @@ import {
   sidebarIndexStorageKey,
   sidebarStorageKey
 } from './client/sidebarState'
+import { SITE_THEME_KEY, SITE_THEME_QUERY } from './client/themeMode'
 import { createMarkdownCompiler, extractMarkdownLinks, extractPageData } from './markdown'
 import { resolveNotePath, resolveNoteSlug, stripBase, type NoteRef } from './noteRoute'
 import { collectSite, noteCorpusStats, routeToOutput, type SourcePage } from './pages'
@@ -163,7 +165,7 @@ function pageDocument(config: ResolvedSsgConfig, route: string, page: PageData, 
     <title>${htmlEscape(page.title)} | ${htmlEscape(config.title)}</title>
     ${renderHead(config)}
     ${iconLink(config.icon, config.base)}
-    <script>try{const t=localStorage.getItem('tnotes-theme');const d=t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches;document.documentElement.classList.toggle('dark',d)}catch{}</script>
+    <script>{let t;try{t=localStorage.getItem('${SITE_THEME_KEY}')}catch{};const d=t==='dark'||(t!=='light'&&matchMedia('${SITE_THEME_QUERY}').matches);document.documentElement.classList.toggle('dark',d)}</script>
     ${noteIndexGate(config.base)}
     ${sidebarRestoreGate(config.base)}
   </head>
@@ -185,10 +187,10 @@ function joinBase(base: string, file: string): string {
  * <style> tags *after* the module graph loads — a flash of unstyled article
  * on every navigation. Serving the files as <link> tags relies on
  * browser-specific render-blocking and Accept-header negotiation (Safari and
- * embedded webviews still flash), so inline them instead: ~20KB total, no
- * url()/@import inside to rebase, and entry.ts keeps its imports so Vite's
- * JS-injected duplicates continue to provide HMR. Read per page so a later
- * reload never pairs fresh HMR styles with a stale inline copy.
+ * embedded webviews still flash), so inline them instead. Most files have no
+ * url()/@import; fonts.css is rewritten to Vite /@fs font URLs. entry.ts keeps
+ * its imports so Vite's JS-injected duplicates continue to provide HMR. Read
+ * per page so a later reload never pairs fresh HMR styles with a stale copy.
  */
 const DEV_STYLE_SPECIFIERS = [
   '@tnotesjs/ui/styles/tokens.css',
@@ -197,14 +199,31 @@ const DEV_STYLE_SPECIFIERS = [
   '@tnotesjs/ui/styles/swiper.css',
   '@tnotesjs/ui/styles/footprints.css'
 ]
+// fonts.css is injected separately so relative woff2 urls can be rewritten.
 
-async function devStyleBlocks(): Promise<string> {
+function rewriteFontCssUrls(css: string, cssFile: string, base: string): string {
+  const cssDir = path.dirname(cssFile)
+  return css.replace(/url\((['"]?)([^'")]+)\1\)/g, (match, quote: string, spec: string) => {
+    if (/^(?:data:|https?:|\/)/.test(spec)) return match
+    const abs = path.resolve(cssDir, spec).replace(/\\/g, '/')
+    // Browser requests must stay under Vite `base` (`/TNotes.leetcode/@fs/...`).
+    return `url(${quote}${joinBase(base, `@fs${abs.startsWith('/') ? abs : `/${abs}`}`)}${quote})`
+  })
+}
+
+async function devStyleBlocks(base: string): Promise<string> {
   const files = [
     ...DEV_STYLE_SPECIFIERS.map((specifier) => packageRequire.resolve(specifier)),
     path.join(clientRoot, 'theme.css')
   ]
   const contents = await Promise.all(files.map((file) => fs.readFile(file, 'utf8')))
-  return contents.map((css) => `<style>\n${css}\n</style>`).join('\n    ')
+  const blocks = contents.map((css) => `<style>\n${css}\n</style>`)
+  // fonts.css contains relative url()s, so it cannot be inlined as raw text.
+  // Rewrite those urls to Vite /@fs paths; declarations stay identical to production.
+  const fontsFile = packageRequire.resolve('@tnotesjs/ui/styles/fonts.css')
+  const fontsCss = rewriteFontCssUrls(await fs.readFile(fontsFile, 'utf8'), fontsFile, base)
+  blocks.splice(1, 0, `<style>\n${fontsCss}\n</style>`)
+  return blocks.join('\n    ')
 }
 
 function injectDevStyles(html: string, tags: string): string {
@@ -345,9 +364,14 @@ function mermaidAlias(): { find: RegExp; replacement: string } {
   return { find: /^mermaid$/, replacement: 'mermaid/dist/mermaid.esm.min.mjs' }
 }
 
-function vuePlugin() {
+function vuePlugin(target: 'static' | 'dev') {
   return vue({
     include: [/\.vue$/],
+    features: {
+      // Prerendering uses a Vite server, but its scope IDs must match the
+      // production JS and CSS. Live dev keeps path-only IDs stable for HMR.
+      componentIdGenerator: target === 'static' ? 'filepath-source' : 'filepath'
+    },
     template: {
       transformAssetUrls: false,
       compilerOptions: {
@@ -391,7 +415,7 @@ async function createSsrVite(config: ResolvedSsgConfig, store: PageSourceStore) 
     publicDir: config.publicDir,
     configFile: false,
     appType: 'custom',
-    plugins: [tnotesPlugin(config, store), vuePlugin()],
+    plugins: [tnotesPlugin(config, store), vuePlugin('static')],
     server: { middlewareMode: true, fs: { allow: [config.root, packageRoot] } },
     resolve: { dedupe: ['vue'], alias: [vueAlias(), mermaidAlias()] },
     ssr: { noExternal: ['@tnotesjs/ui'] },
@@ -548,7 +572,7 @@ async function buildClientGraph(
     // 显式声明生产模式：否则 Vite 会按 NODE_ENV 走到 development 条件，
     // 产物里会写入绝对源码路径（__file）
     mode: 'production',
-    plugins: [tnotesPlugin(config, store), vuePlugin()],
+    plugins: [tnotesPlugin(config, store), vuePlugin('static')],
     build: {
       outDir: config.outDir,
       emptyOutDir: true,
@@ -827,7 +851,7 @@ export async function createDevServer(
       appType: 'custom',
       plugins: [
         tnotesPlugin(config, session.store),
-        vuePlugin(),
+        vuePlugin('dev'),
         {
           name: 'tnotes-dev-html',
           configureServer(vite) {
@@ -905,7 +929,7 @@ export async function createDevServer(
                       // to all root-absolute src/href again (img assets 404'd as
                       // /base/base/assets/...). Inject the dev client ourselves.
                       const transformed = injectDevClient(
-                        injectDevStyles(html, await devStyleBlocks()),
+                        injectDevStyles(html, await devStyleBlocks(config.base)),
                         config.base
                       )
                       response.statusCode = route === '/404' && current !== '/404' ? 404 : 200
@@ -924,11 +948,17 @@ export async function createDevServer(
       server: {
         port: requestedPort,
         strictPort: true,
-        host: '127.0.0.1'
-        // No explicit fs.allow: Vite's default walks up to the workspace root,
-        // which covers every install layout — published packages under the KB's
-        // .pnpm store, and linked checkouts (ui/, ssg/, workspace .pnpm) when
-        // developing ssg against a real KB.
+        host: '127.0.0.1',
+        // Keep Vite's workspace default, and also allow linked `@tnotesjs/ui`
+        // so Inter woff2 files can be served from the tnotes checkout.
+        fs: {
+          allow: [
+            searchForWorkspaceRoot(config.cacheDir),
+            config.root,
+            packageRoot,
+            path.resolve(packageRequire.resolve('@tnotesjs/ui/styles/fonts.css'), '../../..')
+          ]
+        }
       },
       resolve: { dedupe: ['vue'], alias: [vueAlias(), mermaidAlias()] },
       ssr: { noExternal: ['@tnotesjs/ui'] },

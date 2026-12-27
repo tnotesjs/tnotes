@@ -103,7 +103,7 @@ export function createFixture(name, options = {}) {
 export async function launchDesk(fixture, options = {}) {
   const app = await _electron.launch({
     executablePath: require('electron'),
-    args: ['out/main/index.js', `--user-data-dir=${fixture.profile}`],
+    args: [process.env.DESK_E2E_MAIN || 'out/main/index.js', `--user-data-dir=${fixture.profile}`],
     cwd: deskDir,
     timeout: options.timeout ?? 60000,
     env: {

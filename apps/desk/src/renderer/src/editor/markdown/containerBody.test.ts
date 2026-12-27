@@ -6,10 +6,12 @@ import { SHARED_CODE_GROUP_CONTRACT } from '@tnotesjs/ui/code'
 import {
   isKnownContainerName,
   isStructuredCalloutSource,
+  parseContainerFences,
   parseContainerSource,
   preservedContainerSource,
   rebuildContainerSource,
   renderContainerFromSource,
+  splitCalloutBody,
   destroyContainerPreview
 } from './containerBody'
 
@@ -102,7 +104,76 @@ describe('renderContainerFromSource', () => {
       'visual'
     )
     expect(visual.innerHTML).toMatch(/甲<br>\s*乙/)
-    expect(visual.querySelectorAll('.tn-blank-line')).toHaveLength(1)
+    const gap = visual.querySelector<HTMLElement>('.tn-blank-line')!
+    expect(gap.style.getPropertyValue('--tn-blank-rows')).toBe('2')
+    expect(gap.nextElementSibling?.textContent).toBe('丙')
+  })
+
+  it('keeps visual callout edge blanks and gaps across separately mounted code', () => {
+    const source = [
+      '::: details 标题',
+      '',
+      'before',
+      '',
+      '',
+      '```js',
+      'alpha',
+      '',
+      'beta',
+      '```',
+      '',
+      'after',
+      '',
+      '::: code-group',
+      '```js [a.js]',
+      'const a = 1',
+      '```',
+      ':::',
+      '',
+      '',
+      ':::'
+    ].join('\n')
+    const { body, leadingBlankRows, trailingBlankRows } = parseContainerFences(source)
+    expect([leadingBlankRows, trailingBlankRows]).toEqual([1, 2])
+    expect(splitCalloutBody(body, true)).toEqual([
+      { kind: 'markdown', text: 'before' },
+      { kind: 'gap', rows: 2 },
+      { kind: 'code', info: 'js', code: 'alpha\n\nbeta' },
+      { kind: 'gap', rows: 1 },
+      { kind: 'markdown', text: 'after' },
+      { kind: 'gap', rows: 1 },
+      { kind: 'code-group', body: '```js [a.js]\nconst a = 1\n```' }
+    ])
+    const visual = renderContainerFromSource(
+      source,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      'visual'
+    )
+    try {
+      const gaps = [...visual.querySelectorAll<HTMLElement>('.tn-blank-line')]
+      expect(gaps.map((gap) => gap.style.getPropertyValue('--tn-blank-rows'))).toEqual([
+        '1',
+        '2',
+        '1',
+        '1',
+        '2'
+      ])
+      expect(gaps[1]!.nextElementSibling?.matches('.tn-alert-code[data-tn-visual-block]')).toBe(
+        true
+      )
+      expect(
+        gaps[3]!.nextElementSibling?.matches('.custom-block-code-group[data-tn-visual-block]')
+      ).toBe(true)
+      expect(gaps[4]!.nextElementSibling).toBeNull()
+      expect(visual.querySelector('.tn-alert-body')?.textContent).toMatch(/before[\s\S]+after/)
+    } finally {
+      destroyContainerPreview(visual)
+    }
   })
 
   it('does not treat note as a known container', () => {

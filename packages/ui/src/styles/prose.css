@@ -14,32 +14,6 @@
   margin: 16px 0;
   line-height: var(--tn-prose-line-height);
 }
-/* Visual line breaks: each blank line beyond the first adds one editor line.
-   The first spacer cancels the preceding block's 16px margin so N spacers add
-   exactly N line heights on top of the normal paragraph gap. */
-:is(.tn-prose, .vp-doc) :where(.tn-blank-line) {
-  height: var(--tn-prose-line-height);
-  margin: 0;
-}
-:is(.tn-prose, .vp-doc) :where(:not(.tn-blank-line) + .tn-blank-line) {
-  margin-top: -16px;
-}
-/* Callout bodies keep every blank line as a spacer, so the spacer replaces the
-   neighbouring blocks' own margins instead of adding to them. */
-:is(.tn-prose, .vp-doc) :where(.tn-custom-block > .tn-blank-line) {
-  margin-top: 0;
-}
-:is(.tn-prose, .vp-doc) .tn-custom-block > .tn-blank-line + *,
-:is(.tn-prose, .vp-doc) .tn-custom-block > .tn-blank-line + * > :first-child,
-:is(.tn-prose, .vp-doc) .tn-custom-block > .tn-blank-line + * > :first-child > :first-child {
-  margin-top: 0;
-}
-/* Inner margins collapse out through the block (nested lists, quoted paragraphs). */
-:is(.tn-prose, .vp-doc) .tn-custom-block > :has(+ .tn-blank-line),
-:is(.tn-prose, .vp-doc) .tn-custom-block > :has(+ .tn-blank-line) > :last-child,
-:is(.tn-prose, .vp-doc) .tn-custom-block > :has(+ .tn-blank-line) > :last-child > :last-child {
-  margin-bottom: 0;
-}
 :is(.tn-prose, .vp-doc) :where(h1, h2, h3, h4, h5, h6) {
   font-family: var(--tn-font-sans);
   font-weight: var(--tn-heading-weight);
@@ -344,7 +318,8 @@
   white-space: pre-wrap;
   overflow-x: auto;
 }
-:is(.tn-prose, .vp-doc, .cm-lp-card) :where(.tn-custom-block > p:not(.tn-custom-block-title)) {
+:is(.tn-prose, .vp-doc, .cm-lp-card)
+  :where(.tn-custom-block > p:not(.tn-custom-block-title), .tn-alert-body.tn-prose-visual > p) {
   margin: 0;
   padding: 4px 0;
   font-size: 1em;
@@ -450,4 +425,51 @@
   margin: 1rem 0;
   border: 0;
   background: var(--tn-c-divider, #e2e2e3);
+}
+
+/* Visual layout owns outer spacing explicitly; interior styles stay with each
+   block. These markers are emitted only by the visual Markdown compiler. */
+:is(.tn-prose-visual, .tn-alert-body) [data-tn-visual-block],
+:is(.tn-prose-visual, .tn-alert-body)
+  [data-tn-visual-block]
+  > :is(.tn-code-block, .tn-code-group, .tn-footprints) {
+  margin-block: 0;
+}
+:is(.tn-prose-visual, .tn-alert-body)
+  [data-tn-visual-block]:where(ul, ol, blockquote, [data-tn-code], .tn-alert-code) {
+  /* Do not let a loose list's first/last paragraph define its outer gap. */
+  display: flow-root;
+}
+:is(.tn-prose-visual, .tn-alert-body) .tn-blank-line {
+  height: calc(var(--tn-prose-line-height) * var(--tn-blank-rows, 1));
+  margin: 0;
+}
+.tn-custom-block
+  > :is(.tn-custom-block-title, summary):has(
+    + .tn-blank-line,
+    + .tn-alert-body > .tn-blank-line:first-child
+  ) {
+  margin-bottom: 0;
+}
+
+[data-tn-visual-block]:where(h1, h2, h3, h4, h5, h6) {
+  padding-block: var(--tn-layout-heading-top) var(--tn-layout-heading-bottom, 0px);
+}
+[data-tn-visual-block]:where(h1) {
+  --tn-layout-heading-top: var(--tn-heading-1-pad-top);
+  --tn-layout-heading-bottom: var(--tn-heading-1-pad-bottom);
+}
+[data-tn-visual-block]:where(h2) {
+  --tn-layout-heading-top: var(--tn-heading-2-pad-top);
+  --tn-layout-heading-bottom: var(--tn-heading-2-pad-bottom);
+}
+[data-tn-visual-block]:where(h3) {
+  --tn-layout-heading-top: var(--tn-heading-3-pad-top);
+  --tn-layout-heading-bottom: var(--tn-heading-3-pad-bottom);
+}
+[data-tn-visual-block]:where(h4) {
+  --tn-layout-heading-top: var(--tn-heading-4-pad-top);
+}
+[data-tn-visual-block]:where(h5, h6) {
+  --tn-layout-heading-top: var(--tn-heading-5-pad-top);
 }

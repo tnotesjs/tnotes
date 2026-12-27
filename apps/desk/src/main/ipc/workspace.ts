@@ -57,6 +57,17 @@ export function registerWorkspace(getWindow: GetWindow): () => void {
         outline: z.enum(['shown', 'hidden']).nullable()
       }),
       z.object({
+        kind: z.literal('toc'),
+        loading: z.boolean(),
+        showIndex: z.boolean(),
+        allCollapsed: z.boolean()
+      }),
+      z.object({
+        kind: z.literal('git'),
+        busy: z.boolean(),
+        initialized: z.boolean()
+      }),
+      z.object({
         kind: z.literal('image'),
         align: z.enum(['left', 'center', 'right']),
         hasWidth: z.boolean(),

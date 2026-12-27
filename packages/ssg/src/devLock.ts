@@ -15,7 +15,7 @@ export class DevServerAlreadyRunningError extends Error {
   readonly port: number
   readonly root: string
 
-  constructor(lock: DevServerLock) {
+  constructor(readonly lock: DevServerLock) {
     super(`本知识库的开发预览已在运行：${lock.url}`)
     this.name = 'DevServerAlreadyRunningError'
     this.url = lock.url
@@ -51,13 +51,13 @@ export function devServerLockPath(root: string): string {
   return path.join(root, 'node_modules', '.tnotes-ssg-dev.lock')
 }
 
-function isPidAlive(pid: number): boolean {
+export function isPidAlive(pid: number): boolean {
   if (!Number.isInteger(pid) || pid <= 0) return false
   try {
     process.kill(pid, 0)
     return true
-  } catch {
-    return false
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM'
   }
 }
 
@@ -76,7 +76,7 @@ export function isPortOpen(port: number, host = '127.0.0.1'): Promise<boolean> {
   })
 }
 
-async function readLockFile(root: string): Promise<DevServerLock | null> {
+export async function readDevServerLock(root: string): Promise<DevServerLock | null> {
   try {
     const raw = await fs.readFile(devServerLockPath(root), 'utf8')
     const parsed = JSON.parse(raw) as Partial<DevServerLock>
@@ -100,7 +100,7 @@ async function readLockFile(root: string): Promise<DevServerLock | null> {
 }
 
 export async function readLiveDevServerLock(root: string): Promise<DevServerLock | null> {
-  const lock = await readLockFile(root)
+  const lock = await readDevServerLock(root)
   if (!lock) return null
   if (path.resolve(lock.root) !== path.resolve(root)) {
     await releaseDevServerLock(root)
@@ -139,7 +139,7 @@ export async function writeDevServerLock(root: string, lock: DevServerLock): Pro
 }
 
 export async function releaseDevServerLock(root: string, pid = process.pid): Promise<void> {
-  const lock = await readLockFile(root)
+  const lock = await readDevServerLock(root)
   if (lock && lock.pid !== pid) return
   await fs.rm(devServerLockPath(root), { force: true })
 }

@@ -7,7 +7,12 @@ import CodeGroup from '@tnotesjs/ui/code-group'
 import CodeBlock from '@tnotesjs/ui/code-block'
 import { alertIcon, ALERT_LABELS, ALERT_TYPES, isAlertType } from '@tnotesjs/ui/alerts'
 import { parseImageAttrs } from '@tnotesjs/ui/image-markdown'
-import { useLineBreaks, type LineBreakMode } from '@tnotesjs/ui/line-breaks'
+import {
+  blankLineSpacer,
+  useLineBreaks,
+  VISUAL_BLOCK_ATTR,
+  type LineBreakMode
+} from '@tnotesjs/ui/line-breaks'
 import { createApp, h, type App } from 'vue'
 import { createImageMoreButton, type ImageAssetContext } from '../../livePreview/imageMenu'
 import { createImageResizeHandles } from '../../livePreview/imageResize'
@@ -43,6 +48,9 @@ export interface ParsedContainerFences extends ParsedContainer {
   closeLine: string
   /** Whether the original source ended with a trailing newline after the close fence. */
   trailingNewline: boolean
+  /** Source rows between the title/closing fence and the trimmed body. */
+  leadingBlankRows: number
+  trailingBlankRows: number
 }
 
 export type ResolveImage = (src: string) => string
@@ -120,6 +128,7 @@ export function parseContainerFences(source: string): ParsedContainerFences {
     closeLine = lines[end].replace(/\s+$/, '')
     end -= 1
   }
+  const bodyEnd = end
   let start = 1
   while (start <= end && lines[start].trim() === '') start += 1
   while (end >= start && lines[end].trim() === '') end -= 1
@@ -131,7 +140,9 @@ export function parseContainerFences(source: string): ParsedContainerFences {
     hasBody: body.trim().length > 0,
     openColons,
     closeLine,
-    trailingNewline
+    trailingNewline,
+    leadingBlankRows: start - 1,
+    trailingBlankRows: bodyEnd - end
   }
 }
 
@@ -690,18 +701,31 @@ type CalloutSegment =
   | { kind: 'source'; text: string }
   | { kind: 'code'; info: string; code: string }
   | { kind: 'code-group'; body: string }
+  | { kind: 'gap'; rows: number }
 
 /** 容器正文：普通 Markdown 与代码 / 代码组可视化，其余 `:::` 和特殊围栏露出源码。 */
-export function splitCalloutBody(body: string): CalloutSegment[] {
+export function splitCalloutBody(body: string, visual = false): CalloutSegment[] {
   const lines = body.replace(/\r\n?/g, '\n').split('\n')
   const segments: CalloutSegment[] = []
   let markdown: string[] = []
   const flush = (): void => {
-    if (!markdown.some((line) => line.trim())) {
-      markdown = []
-      return
+    if (visual) {
+      // The parser sees only each Markdown segment. Carry its edge blanks
+      // across the separately mounted fences and containers as source gaps.
+      const first = markdown.findIndex((line) => !/^[ \t]*$/.test(line))
+      const before = first === -1 ? markdown.length : first
+      if (before) segments.push({ kind: 'gap', rows: before })
+      if (first !== -1) {
+        let last = markdown.length
+        while (/^[ \t]*$/.test(markdown[last - 1]!)) last -= 1
+        segments.push({ kind: 'markdown', text: markdown.slice(first, last).join('\n') })
+        if (last < markdown.length) {
+          segments.push({ kind: 'gap', rows: markdown.length - last })
+        }
+      }
+    } else if (markdown.some((line) => line.trim())) {
+      segments.push({ kind: 'markdown', text: markdown.join('\n') })
     }
-    segments.push({ kind: 'markdown', text: markdown.join('\n') })
     markdown = []
   }
   let index = 0
@@ -779,33 +803,42 @@ function mountVue(host: HTMLElement, render: () => ReturnType<typeof h>): HTMLEl
 }
 
 function renderCalloutBodyElement(
-  body: string,
+  { body, hasBody, leadingBlankRows, trailingBlankRows }: ParsedContainerFences,
   resolveImage: ResolveImage,
   definitions?: ReadonlyMap<string, string>,
   lineBreaks: LineBreakMode = 'commonmark'
 ): HTMLElement {
+  const visual = lineBreaks === 'visual'
   const root = document.createElement('div')
-  root.className = 'tn-alert-body'
-  for (const segment of splitCalloutBody(body)) {
-    if (segment.kind === 'markdown') {
+  root.className = visual ? 'tn-alert-body tn-prose tn-prose-visual' : 'tn-alert-body'
+  const appendBlock = (block: HTMLElement): void => {
+    if (visual) block.setAttribute(VISUAL_BLOCK_ATTR, '')
+    root.append(block)
+  }
+  if (visual) appendHtml(root, blankLineSpacer(leadingBlankRows))
+  for (const segment of hasBody ? splitCalloutBody(body, visual) : []) {
+    if (segment.kind === 'gap') {
+      appendHtml(root, blankLineSpacer(segment.rows))
+    } else if (segment.kind === 'markdown') {
       appendHtml(root, renderBody(segment.text, resolveImage, definitions, lineBreaks))
     } else if (segment.kind === 'source') {
       const pre = document.createElement('pre')
       pre.className = 'tn-container-source'
       pre.textContent = segment.text
-      root.append(pre)
+      appendBlock(pre)
     } else if (segment.kind === 'code') {
       const host = document.createElement('div')
       host.className = 'tn-alert-code'
-      root.append(
+      appendBlock(
         mountVue(host, () =>
           h(CodeBlock, { code: segment.code, info: segment.info, lineNumbers: false })
         )
       )
     } else {
-      root.append(buildCodeGroup(segment.body))
+      appendBlock(buildCodeGroup(segment.body))
     }
   }
+  if (visual) appendHtml(root, blankLineSpacer(trailingBlankRows))
   return root
 }
 
@@ -836,7 +869,8 @@ export function renderContainerFromSource(
   calloutEditor?: CalloutEditor,
   lineBreaks: LineBreakMode = 'commonmark'
 ): HTMLElement {
-  const { name, title, body, hasBody } = parseContainerSource(source)
+  const parsed = parseContainerFences(source)
+  const { name, title, body, hasBody } = parsed
   if (name === 'code-group') return buildCodeGroup(body)
   if (name === 'swiper') return buildSwiper(body, resolveImage, swiperEditor)
   if (name === 'footprints') {
@@ -846,9 +880,10 @@ export function renderContainerFromSource(
     host.dataset.footprints = '1'
     return host
   }
-  const bodyEl = hasBody
-    ? renderCalloutBodyElement(body, resolveImage, definitions, lineBreaks)
-    : document.createElement('div')
+  const bodyEl =
+    hasBody || lineBreaks === 'visual'
+      ? renderCalloutBodyElement(parsed, resolveImage, definitions, lineBreaks)
+      : document.createElement('div')
   const element = buildContainerDom(name, title, bodyEl, detailsSession, calloutEditor)
   // 提示块里的表格同样「一格一图」：每格只留第一张可用 markdown 图
   keepFirstImagePerCell(element)

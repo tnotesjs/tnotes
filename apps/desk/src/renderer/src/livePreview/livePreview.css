@@ -21,6 +21,10 @@
   align-content: flex-start;
 }
 
+.live-editor__canvas > .cm-editor > .cm-scroller {
+  scrollbar-width: none;
+}
+
 .live-editor .cm-lp-doc-head {
   /* min-width:100% 让这一项独占一行。只靠 flex-basis:100% 时，max-width:860px
      会把实际宽度缩到 860，宽视口里正文会挤到标题右边。 */
@@ -36,7 +40,7 @@
 .live-editor .cm-lp-doc-head .note-doc-title {
   box-sizing: border-box;
   width: 100%;
-  max-width: 860px;
+  max-width: var(--note-page-max-width);
   margin-left: auto;
   margin-right: auto;
   padding: 0 48px;
@@ -73,7 +77,7 @@
 .live-editor .cm-content {
   box-sizing: border-box;
   width: 100%;
-  max-width: 860px;
+  max-width: var(--note-page-max-width);
   margin: 0 auto;
   padding: 28px 48px 45vh;
   caret-color: var(--tn-c-brand);
@@ -556,24 +560,24 @@
 }
 
 .live-editor .cm-lp-h1 .cm-lp-heading-toggle {
-  top: 20px;
+  top: var(--tn-heading-1-pad-top);
 }
 
 .live-editor .cm-lp-h2 .cm-lp-heading-toggle {
-  top: 18px;
+  top: var(--tn-heading-2-pad-top);
 }
 
 .live-editor .cm-lp-h3 .cm-lp-heading-toggle {
-  top: 14px;
+  top: var(--tn-heading-3-pad-top);
 }
 
 .live-editor .cm-lp-h4 .cm-lp-heading-toggle {
-  top: 12px;
+  top: var(--tn-heading-4-pad-top);
 }
 
 .live-editor .cm-lp-h5 .cm-lp-heading-toggle,
 .live-editor .cm-lp-h6 .cm-lp-heading-toggle {
-  top: 10px;
+  top: var(--tn-heading-5-pad-top);
 }
 
 .live-editor .cm-lp-heading-toggle:hover {
@@ -610,31 +614,31 @@
 .live-editor .cm-lp-visual .cm-lp-h1 {
   font-size: var(--tn-heading-1-size);
   line-height: var(--tn-heading-1-line);
-  padding-top: 20px;
-  padding-bottom: 6px;
+  padding-top: var(--tn-heading-1-pad-top);
+  padding-bottom: var(--tn-heading-1-pad-bottom);
 }
 .live-editor .cm-lp-visual .cm-lp-h2 {
   font-size: var(--tn-heading-2-size);
   line-height: var(--tn-heading-2-line);
-  padding-top: 18px;
-  padding-bottom: 4px;
+  padding-top: var(--tn-heading-2-pad-top);
+  padding-bottom: var(--tn-heading-2-pad-bottom);
 }
 .live-editor .cm-lp-visual .cm-lp-h3 {
   font-size: var(--tn-heading-3-size);
   line-height: var(--tn-heading-3-line);
-  padding-top: 14px;
-  padding-bottom: 2px;
+  padding-top: var(--tn-heading-3-pad-top);
+  padding-bottom: var(--tn-heading-3-pad-bottom);
 }
 .live-editor .cm-lp-visual .cm-lp-h4 {
   font-size: var(--tn-heading-4-size);
   line-height: var(--tn-heading-4-line);
-  padding-top: 12px;
+  padding-top: var(--tn-heading-4-pad-top);
 }
 .live-editor .cm-lp-visual .cm-lp-h5,
 .live-editor .cm-lp-visual .cm-lp-h6 {
   font-size: var(--tn-heading-5-size);
   line-height: var(--tn-heading-5-line);
-  padding-top: 10px;
+  padding-top: var(--tn-heading-5-pad-top);
 }
 
 .live-editor .cm-lp-visual .cm-lp-heading .tok-processingInstruction,

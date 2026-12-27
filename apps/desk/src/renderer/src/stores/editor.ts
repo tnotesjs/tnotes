@@ -1320,16 +1320,22 @@ export const useEditorStore = defineStore('editor', () => {
     setNotePageWidth(tabId, located.tab.pageWidth === 'wide' ? 'standard' : 'wide')
   }
 
-  function toggleNoteOutlineVisible(tabId: string): void {
+  function setNoteOutlineVisible(tabId: string, outlineVisible: boolean): void {
     const located = findTab(layout.value, tabId)
     if (located?.tab.type !== 'note') return
-    const outlineVisible = located.tab.outlineVisible === false
+    if ((located.tab.outlineVisible !== false) === outlineVisible) return
     layout.value = updateGroup(layout.value, located.group.id, (group) => ({
       ...group,
       tabs: group.tabs.map((tab) =>
         tab.id === tabId && tab.type === 'note' ? { ...tab, outlineVisible } : tab
       )
     }))
+  }
+
+  function toggleNoteOutlineVisible(tabId: string): void {
+    const located = findTab(layout.value, tabId)
+    if (located?.tab.type === 'note')
+      setNoteOutlineVisible(tabId, located.tab.outlineVisible === false)
   }
 
   /**
@@ -1505,6 +1511,7 @@ export const useEditorStore = defineStore('editor', () => {
     setNoteViewMode,
     setNotePageWidth,
     toggleNotePageWidth,
+    setNoteOutlineVisible,
     toggleNoteOutlineVisible,
     setNoteAssetsVisible,
     toggleNoteAssetsVisible,

@@ -273,8 +273,8 @@ export interface KnowledgeBaseDescriptor {
 }
 
 /**
- * `commonmark`：单换行是空格、连续空行合并。`visual`：单换行即换行、多出的空行保留，
- * 站点渲染与编辑器所见一致。
+ * `commonmark`：按标准 Markdown 排版。`visual`：保留段内换行，块之间的源码空行
+ * 按编辑器的正文行高保留。
  */
 export type LineBreakMode = 'commonmark' | 'visual'
 
@@ -583,6 +583,12 @@ export type ContextMenuAction =
   | 'toggle-outline'
   | 'select-note-assets'
   | 'select-note-settings'
+  | 'toc-refresh'
+  | 'toc-toggle-numbering'
+  | 'toc-toggle-all'
+  | 'git-refresh'
+  | 'git-pull'
+  | 'git-publish'
 export type ContextMenuRequest =
   | {
       kind: 'note'
@@ -628,6 +634,8 @@ export type ContextMenuRequest =
       pageWidth: NotePageWidth
       outline: 'shown' | 'hidden' | null
     }
+  | { kind: 'toc'; loading: boolean; showIndex: boolean; allCollapsed: boolean }
+  | { kind: 'git'; busy: boolean; initialized: boolean }
 
 export interface KnowledgeSidebarMenuRequest {
   hasWorkspace: boolean
@@ -907,7 +915,7 @@ export interface NoteEditorTab {
   icon: KnowledgeBaseIconDto | null
   viewMode: NoteViewMode
   pageWidth: NotePageWidth
-  /** Side outline next to the visual editor. Default true. */
+  /** Request a pinned outline (default true); false leaves the heading rail. */
   outlineVisible?: boolean
   /** 右侧「本笔记资源」面板是否展开（默认收起） */
   noteAssetsVisible?: boolean

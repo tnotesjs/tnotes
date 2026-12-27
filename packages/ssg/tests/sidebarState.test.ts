@@ -4,7 +4,6 @@ import {
   SIDEBAR_INDEX_CLASS,
   SIDEBAR_RESTORE_CLASS,
   centredScrollTop,
-  emptySidebarState,
   readShowNoteIndex,
   readSidebarState,
   releaseSidebarRestoreGate,
@@ -83,28 +82,36 @@ describe('sidebar session state', () => {
 
   it('does not leak state across knowledge bases', () => {
     writeSidebarState('/TNotes.vue/', { collapsed: ['3'], scrollTop: 120 })
-    expect(readSidebarState('/TNotes.rust/')).toEqual(emptySidebarState())
+    expect(readSidebarState('/TNotes.rust/')).toBeNull()
+  })
+
+  it('distinguishes no collapse preference from an explicitly expanded tree without scrolling', () => {
+    expect(readSidebarState('/kb/')).toBeNull()
+    writeSidebarState('/kb/', { collapsed: ['0'], scrollTop: null })
+    expect(readSidebarState('/kb/')).toEqual({ collapsed: ['0'], scrollTop: null })
+    writeSidebarState('/kb/', { collapsed: [], scrollTop: null })
+    expect(readSidebarState('/kb/')).toEqual({ collapsed: [], scrollTop: null })
   })
 
   it('keeps "no position" distinct from "position zero"', () => {
     // A saved 0 is a spot the reader chose and must be restored; null is what
     // tells the next page to reveal the current note instead.
     writeSidebarState('/kb/', { collapsed: [], scrollTop: 0 })
-    expect(readSidebarState('/kb/').scrollTop).toBe(0)
+    expect(readSidebarState('/kb/')?.scrollTop).toBe(0)
 
     writeSidebarState('/kb/', { collapsed: [], scrollTop: null })
-    expect(readSidebarState('/kb/').scrollTop).toBeNull()
+    expect(readSidebarState('/kb/')?.scrollTop).toBeNull()
   })
 
-  it('falls back to an empty state on a corrupt payload', () => {
+  it('treats a corrupt payload as absent', () => {
     stored.set(sidebarStorageKey('/kb/'), '{ not json')
-    expect(readSidebarState('/kb/')).toEqual(emptySidebarState())
+    expect(readSidebarState('/kb/')).toBeNull()
 
     stored.set(sidebarStorageKey('/kb/'), JSON.stringify({ collapsed: 'nope' }))
-    expect(readSidebarState('/kb/')).toEqual(emptySidebarState())
+    expect(readSidebarState('/kb/')).toBeNull()
 
     stored.set(sidebarStorageKey('/kb/'), JSON.stringify(null))
-    expect(readSidebarState('/kb/')).toEqual(emptySidebarState())
+    expect(readSidebarState('/kb/')).toBeNull()
   })
 
   it('drops non-string keys and negative offsets instead of trusting storage', () => {
@@ -133,8 +140,8 @@ describe('sidebar session state', () => {
         removeItem: () => {}
       }
     })
-    expect(readSidebarState('/kb/')).toEqual(emptySidebarState())
-    expect(() => writeSidebarState('/kb/', emptySidebarState())).not.toThrow()
+    expect(readSidebarState('/kb/')).toBeNull()
+    expect(() => writeSidebarState('/kb/', { collapsed: [], scrollTop: null })).not.toThrow()
   })
 })
 

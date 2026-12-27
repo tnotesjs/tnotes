@@ -1,5 +1,5 @@
-import './assets/fonts.css'
 import '@tnotesjs/ui/styles/tokens.css'
+import '@tnotesjs/ui/styles/fonts.css'
 import '@tnotesjs/ui/styles/prose.css'
 import '@tnotesjs/ui/styles/code.css'
 import '@tnotesjs/ui/styles/swiper.css'

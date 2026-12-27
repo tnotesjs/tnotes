@@ -6,6 +6,8 @@ export {
   DevServerPortInUseError,
   isDevServerAlreadyRunningError
 } from './devLock'
+export type { DevServerLock } from './devLock'
+export { stopExternalDevServer } from './devStop'
 export type { NoteRef } from './noteRoute'
 export type {
   MarkdownConfig,

@@ -12,10 +12,11 @@ import type { PageData } from '../types'
 const mjxCustomElement = (tag: string) => tag.startsWith('mjx-')
 
 function pageFromHtml(html: string, name: string): Component {
+  const proseClass = site.markdown.lineBreaks === 'visual' ? 'tn-prose tn-prose-visual' : 'tn-prose'
   return defineComponent({
     name,
     compilerOptions: { isCustomElement: mjxCustomElement },
-    template: `<div class="tn-prose">${html}</div>`
+    template: `<div class="${proseClass}">${html}</div>`
   })
 }
 

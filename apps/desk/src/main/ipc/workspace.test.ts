@@ -120,6 +120,14 @@ describe('工作区 IPC 合同', () => {
     })
   })
 
+  it.each([
+    { kind: 'toc', loading: false, showIndex: true, allCollapsed: false },
+    { kind: 'git', busy: false, initialized: true }
+  ])('左侧 $kind 菜单走同一条原生菜单 IPC', async (request) => {
+    expect(await invoke(IPC_CHANNELS.contextMenuShow, request)).toEqual({ ok: true, value: null })
+    expect(mocks.showContextMenu).toHaveBeenCalledWith(window, request)
+  })
+
   it('未知标签页类型被拒绝', async () => {
     const result = await invoke(IPC_CHANNELS.contextMenuShow, {
       kind: 'tab',

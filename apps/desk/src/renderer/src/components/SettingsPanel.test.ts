@@ -120,11 +120,14 @@ describe('SettingsPanel Markdown quick-input catalog', () => {
     const wrapper = mount(SettingsPanel)
     const field = wrapper
       .findAll('label.field')
-      .find((candidate) => candidate.text().includes('笔记内目录'))
+      .find((candidate) => candidate.find('span').text() === '笔记内大纲')
     const select = field?.find('select')
 
     expect(select?.element.value).toBe('shown')
-    expect(select?.findAll('option').map((option) => option.text())).toEqual(['显示', '隐藏'])
+    expect(select?.findAll('option').map((option) => option.text())).toEqual([
+      '显示（固定大纲）',
+      '隐藏（仅标题短线）'
+    ])
   })
 
   it('uses dropdowns for the breadcrumb and autosave, and disables the delay when autosave is off', async () => {

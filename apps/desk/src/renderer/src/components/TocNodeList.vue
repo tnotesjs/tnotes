@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { inject, nextTick, provide, ref, watch } from 'vue'
+import { computed, inject, nextTick, provide, ref, watch } from 'vue'
 
 import { useAgentStore } from '../agent/agentStore'
 import { useEditorStore } from '../stores/editor'
@@ -592,14 +592,16 @@ function collectBranchIds(nodes: DeskTocNode[]): string[] {
   return ids
 }
 
+const branchIds = computed(() => collectBranchIds(props.nodes))
+const allCollapsed = computed(
+  () => branchIds.value.length > 0 && branchIds.value.every((id) => collapsed.value.has(id))
+)
+
 function toggleAllCollapsed(): void {
-  const branchIds = collectBranchIds(props.nodes)
-  const allCollapsed =
-    branchIds.length > 0 && branchIds.every((nodeId) => collapsed.value.has(nodeId))
-  collapsed.value = allCollapsed ? new Set<string>() : new Set(branchIds)
+  collapsed.value = allCollapsed.value ? new Set<string>() : new Set(branchIds.value)
 }
 
-defineExpose({ toggleAllCollapsed })
+defineExpose({ allCollapsed, toggleAllCollapsed })
 </script>
 
 <template>

@@ -271,8 +271,12 @@ export class CardWidget extends WidgetType {
     )
   }
 
+  private get heightKey(): string {
+    return `${this.kind}:${this.lineBreakMode}:${this.source}`
+  }
+
   get estimatedHeight(): number {
-    return measuredHeights.get(`${this.kind}:${this.source}`) ?? -1
+    return measuredHeights.get(this.heightKey) ?? -1
   }
 
   toDOM(view: EditorView): HTMLElement {
@@ -315,7 +319,7 @@ export class CardWidget extends WidgetType {
     })
     requestAnimationFrame(() => {
       const height = card.getBoundingClientRect().height
-      if (height > 0) measuredHeights.set(`${this.kind}:${this.source}`, height)
+      if (height > 0) measuredHeights.set(this.heightKey, height)
     })
     return card
   }

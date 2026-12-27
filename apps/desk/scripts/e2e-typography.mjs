@@ -112,7 +112,7 @@ writeFileSync(
 // Vite must emit every referenced font, and ship the license with the renderer.
 const assetDir = join(deskDir, 'out/renderer/assets')
 const fontFiles = readdirSync(assetDir).filter((file) => /^inter-.*\.woff2$/.test(file))
-assert.equal(fontFiles.length, 14)
+assert.equal(fontFiles.length, 16)
 for (const file of fontFiles) {
   const bytes = readFileSync(join(assetDir, file))
   assert.equal(bytes.toString('ascii', 0, 4), 'wOF2')
@@ -138,8 +138,10 @@ try {
   await page.getByText('typography', { exact: true }).first().click()
   await page.locator('.toc-nodes .node-label').filter({ hasText: 'typography' }).click()
   const pm = page.locator('.milkdown .ProseMirror')
-  await pm.waitFor()
-  const sample = 'Inter Café Ā Ω ἄ Д Ѡ ắ'
+  const live = page.locator('.live-editor .cm-lp-visual .cm-content')
+  await pm.or(live).first().waitFor()
+  const livePreview = await live.isVisible()
+  const sample = 'Inter Café Ā Ω ἄ Д Ѡ ắ ∑'
   const fontLoads = await page.evaluate(async (sample) => {
     const faces = await Promise.all([
       document.fonts.load('400 16px Inter', sample),
@@ -151,7 +153,7 @@ try {
     return faces.map((group) => group.map((font) => ({ family: font.family, status: font.status })))
   }, sample)
   for (const group of fontLoads) {
-    assert.equal(group.length, 7)
+    assert.equal(group.length, 8)
     assert.ok(group.every((font) => font.family === 'Inter' && font.status === 'loaded'))
   }
   // file: resources are not reliably exposed in Chromium's Resource Timing API.
@@ -166,29 +168,40 @@ try {
       })
     )
   )
-  assert.equal(resources.length, 14)
+  assert.equal(resources.length, 16)
   assert.ok(resources.every((url) => url.startsWith('file:')))
-  console.log('✓ all 14 normal/italic Inter subsets load from the built app while offline')
+  console.log('✓ all 16 normal/italic Inter subsets load from the built app while offline')
 
   // Check actual glyph fonts, not only a CSS family that might silently fall back.
   const cdp = await page.context().newCDPSession(page)
   await cdp.send('DOM.enable')
   await cdp.send('CSS.enable')
   const { root } = await cdp.send('DOM.getDocument')
-  for (const selector of [
-    '.ProseMirror h1',
-    '.ProseMirror h2',
-    '.ProseMirror > p',
-    '.ProseMirror > p strong',
-    '.ProseMirror > p em'
-  ]) {
+  const glyphSelectors = livePreview
+    ? [
+        '.cm-content .cm-lp-h1',
+        '.cm-content .cm-lp-h2',
+        '.cm-content .cm-line:has(.tok-strong)',
+        '.cm-content .tok-strong',
+        '.cm-content .tok-emphasis'
+      ]
+    : [
+        '.ProseMirror h1',
+        '.ProseMirror h2',
+        '.ProseMirror > p',
+        '.ProseMirror > p strong',
+        '.ProseMirror > p em'
+      ]
+  for (const selector of glyphSelectors) {
     const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector })
     assert.ok(nodeId, selector)
     const { fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId })
     assert.ok(
       fonts.some(
         (font) =>
-          /^Inter(?: Variable)?$/.test(font.familyName) && font.isCustomFont && font.glyphCount > 0
+          /^Inter(?: Core| Variable)?$/.test(font.familyName) &&
+          font.isCustomFont &&
+          font.glyphCount > 0
       ),
       `${selector}: must render bundled Inter glyphs: ${JSON.stringify(fonts)}`
     )
@@ -202,7 +215,7 @@ try {
     '✓ headings, body, bold and italic actually render bundled Inter (not a system fallback)'
   )
 
-  for (const mode of ['可视化编辑']) {
+  async function checkMilkdownTypography(mode) {
     // 两态视图是整体开关：当前不是目标视图才点（点任意一个图标都会切走）
     const current = await page
       .locator('[data-testid="view-toggle"]')
@@ -462,11 +475,53 @@ try {
       document.documentElement.dataset.theme = 'dark'
     })
   }
+  if (livePreview) {
+    const styles = await live.evaluate((content) => {
+      const read = (selector) => getComputedStyle(content.querySelector(selector))
+      const tokens = getComputedStyle(document.documentElement)
+      const prose = read('.cm-line:has(.tok-strong)')
+      return {
+        family: prose.fontFamily,
+        size: [prose.fontSize, tokens.getPropertyValue('--tn-prose-size').trim()],
+        lineHeight: [prose.lineHeight, tokens.getPropertyValue('--tn-prose-line-height').trim()],
+        // CodeMirror only mounts headings near the current viewport.
+        headings: Array.from(content.querySelectorAll('.cm-lp-heading')).flatMap((node) => {
+          const level = node.className.match(/\bcm-lp-h([1-6])\b/)?.[1]
+          return level
+            ? [
+                [
+                  getComputedStyle(node).fontSize,
+                  tokens.getPropertyValue(`--tn-heading-${level}-size`).trim()
+                ]
+              ]
+            : []
+        }),
+        code: read('.cm-lp-inline-code').fontFamily
+      }
+    })
+    assert.match(styles.family, /^"?Inter(?: Core)?"?, /)
+    assert.ok(styles.headings.length >= 2)
+    for (const [actual, token] of [styles.size, styles.lineHeight, ...styles.headings]) {
+      assert.equal(actual, token)
+    }
+    assert.match(styles.code, /monospace/)
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate((theme) => {
+        document.documentElement.dataset.theme = theme
+      }, theme)
+      const bullet = live.locator('.cm-lp-bullet').first()
+      assert.equal(
+        await bullet.evaluate((el) => getComputedStyle(el).color),
+        theme === 'dark' ? 'rgb(223, 223, 214)' : 'rgb(60, 60, 67)'
+      )
+    }
+    console.log('✓ live editor uses shared prose, heading and list theme tokens')
+  } else {
+    await checkMilkdownTypography('可视化编辑')
+    console.log('✓ normal/nested/link-only/callout bullets match body text in dark/light themes')
+  }
   assert.equal(readFileSync(noteFile, 'utf8'), source)
-  console.log(
-    '✓ visual/readonly typography matches; code stays monospace, UI density and Markdown are unchanged'
-  )
-  console.log('✓ normal/nested/link-only/callout bullets match body text in dark/light themes')
+  console.log('✓ code stays monospace and the Markdown source is unchanged')
 } catch (error) {
   const page = await app.firstWindow()
   await page.screenshot({ path: join(shots, 'failure.png') }).catch(() => undefined)

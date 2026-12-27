@@ -6,10 +6,10 @@ export function setupHeadingFolds(root: HTMLElement, changed: (anyCollapsed: boo
   const level = (node: Element) =>
     /^H[1-6]$/.test(node.tagName) ? Number(node.tagName.slice(1)) : 0
 
-  // Complete sections absent from the build-time wrappers (adjacent headings,
-  // blockquotes and custom containers). Work backwards to retain nested sections.
+  // Only legacy/standard HTML needs inferred wrappers. Visual HTML already
+  // owns its gaps and child sections, including headings with no body.
   for (const heading of [...headings].reverse()) {
-    if (heading.closest('.tn-custom-block')) continue
+    if (heading.closest('.tn-prose-visual, .tn-custom-block')) continue
     if (heading.nextElementSibling?.classList.contains('tn-heading-body')) continue
     const nodes: ChildNode[] = []
     for (let node = heading.nextSibling; node; node = node.nextSibling) {

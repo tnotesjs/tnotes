@@ -109,6 +109,41 @@ describe('native context menus', () => {
     expect(noOutline.map((item) => item.label)).toEqual(['超宽显示', '资源', '设置'])
   })
 
+  it.each([
+    [false, true, false, '隐藏编号', '折叠全部'],
+    [true, false, true, '显示编号', '展开全部']
+  ] as const)(
+    'builds the TOC menu (loading: %s, show index: %s, collapsed: %s)',
+    (loading, showIndex, allCollapsed, indexLabel, collapseLabel) => {
+      const template = contextMenuTemplate(
+        { kind: 'toc', loading, showIndex, allCollapsed },
+        vi.fn()
+      )
+      expect(template.map((item) => [item.id, item.label, item.enabled ?? true])).toEqual([
+        ['toc-refresh', '手动刷新', !loading],
+        ['toc-toggle-numbering', indexLabel, true],
+        ['toc-toggle-all', collapseLabel, true]
+      ])
+    }
+  )
+
+  it.each([
+    [false, false, [true, false, false]],
+    [true, false, [true, true, true]],
+    [true, true, [false, false, false]]
+  ] as const)(
+    'keeps the Git menu actions (initialized: %s, busy: %s)',
+    (initialized, busy, enabled) => {
+      const template = contextMenuTemplate({ kind: 'git', initialized, busy }, vi.fn())
+      expect(template.map((item) => [item.id, item.label])).toEqual([
+        ['git-refresh', '刷新 Git 状态'],
+        ['git-pull', '拉取远端更新'],
+        ['git-publish', '提交并推送']
+      ])
+      expect(template.map((item) => item.enabled)).toEqual(enabled)
+    }
+  )
+
   it('gives code-group tabs rename and delete', () => {
     const template = contextMenuTemplate({ kind: 'code-group-tab' }, vi.fn())
     expect(template.map((item) => item.id)).toEqual(['rename', 'request-delete'])

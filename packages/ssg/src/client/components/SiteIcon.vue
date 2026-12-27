@@ -51,8 +51,8 @@
  * SSR and client markup — an icon that renders differently on hydration would be
  * a mismatch, not just a visual glitch.
  *
- * Icons carry no size of their own: every call site is icon-only, so the button
- * owns the box and CSS scales the glyph to `currentColor`'s colour.
+ * Icons carry no size of their own: each control sizes the glyph with CSS
+ * and supplies its colour through `currentColor`.
  */
 import { computed } from 'vue'
 

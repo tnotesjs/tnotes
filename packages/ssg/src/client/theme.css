@@ -75,8 +75,12 @@ body {
 .tn-site-actions .tn-site-repo-link:hover {
   color: var(--tn-c-brand);
 }
+.tn-site-actions .tn-site-theme-button {
+  color: var(--tn-c-brand-strong);
+}
 .tn-site-repo-link svg,
-.tn-site-search-button svg {
+.tn-site-search-button svg,
+.tn-site-theme-button svg {
   width: 18px;
   height: 18px;
 }
@@ -90,9 +94,15 @@ body {
   display: none;
 }
 .tn-site-body {
+  --site-sidebar-column: var(--sidebar-width, 272px);
+  --note-outline-width: 224px;
+  --note-outline-offset: 6px;
   display: grid;
-  grid-template-columns: 272px minmax(0, 1fr) 220px;
+  grid-template-columns: var(--site-sidebar-column) minmax(0, 1fr) var(--site-outline-column, 0px);
   min-height: calc(100vh - 64px);
+}
+.tn-site.outline-pinned .tn-site-body {
+  --site-outline-column: var(--note-outline-width);
 }
 .tn-site-sidebar {
   position: sticky;
@@ -101,7 +111,9 @@ body {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  max-height: calc(100vh - 64px);
+  /* The resize seam belongs to the whole visible column, even with a short tree. */
+  height: calc(100vh - 64px);
+  height: calc(100dvh - 64px);
   padding: 20px 12px;
   border-right: 0;
 }
@@ -111,6 +123,7 @@ body {
  * to the bottom of the document, however short the entries are.
  */
 .tn-site {
+  --tn-nav-divider: color-mix(in srgb, var(--tn-c-divider) 60%, transparent);
   position: relative;
 }
 .tn-site::before {
@@ -121,7 +134,7 @@ body {
   bottom: 0;
   left: calc(var(--sidebar-width, 272px) - 1px);
   width: 1px;
-  background: var(--tn-c-divider);
+  background: var(--tn-nav-divider);
   pointer-events: none;
 }
 .tn-site.sidebar-hidden::before {
@@ -156,7 +169,7 @@ html.tn-sb-restore .tn-site-sidebar {
 .tn-site-sidebar-children {
   margin: 0 0 0 7px;
   padding: 0 0 0 5px;
-  border-left: 1px solid var(--tn-c-divider);
+  border-left: 1px solid var(--tn-nav-divider);
 }
 .tn-site-sidebar-item.is-collapsed > .tn-site-sidebar-children {
   display: none;
@@ -255,16 +268,13 @@ html.tn-hide-note-index .tn-article-title-index,
 html.tn-hide-note-index .tn-pager-index {
   display: none;
 }
-/* Two lines max; the full label stays reachable through the row's title. */
 .tn-site-sidebar-text {
   flex: 1;
   min-width: 0;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
+  display: block;
   overflow: hidden;
-  overflow-wrap: break-word;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--tn-c-text);
 }
 .tn-site-sidebar-row.is-active .tn-site-sidebar-text {
@@ -329,14 +339,31 @@ html.tn-hide-note-index .tn-pager-index {
   border: 0;
 }
 .tn-site.is-wide .tn-site-main {
-  width: 100%;
+  --site-article-width: 100vw;
 }
 .tn-site-main {
+  --site-article-width: 980px;
   min-width: 0;
-  width: min(100%, 980px);
+  width: min(100%, var(--site-article-width));
   margin: 0 auto;
   padding: 8px 44px 96px;
   overflow-wrap: anywhere;
+}
+.tn-site-body:has(.note-outline-frame[data-mode='floating']) .tn-site-main {
+  /* The article stays centered. Fade only the part under the transparent outline. */
+  --article-right-gutter: max(
+    0px,
+    (100vw - var(--site-sidebar-column) - var(--site-article-width)) / 2
+  );
+  --outline-overlap: max(
+    0px,
+    var(--note-outline-width) + var(--note-outline-offset) - var(--article-right-gutter)
+  );
+  mask-image: linear-gradient(
+    to left,
+    transparent var(--outline-overlap),
+    black calc(var(--outline-overlap) + 12px)
+  );
 }
 .tn-home-title {
   margin: 28px 0 8px;
@@ -359,64 +386,45 @@ html.tn-hide-note-index .tn-pager-index {
   margin: 0 auto 28px;
 }
 .tn-site-outline {
+  --note-outline-divider: var(--tn-nav-divider);
   position: sticky;
   top: 64px;
-  align-self: start;
-  max-height: calc(100vh - 64px);
-  overflow: auto;
-  padding: 28px 20px;
-  color: var(--tn-c-text-2);
-  font-size: 13px;
-}
-.tn-site-outline-header {
+  z-index: 4;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  align-self: start;
+  height: calc(100vh - 64px);
+  height: calc(100dvh - 64px);
 }
-.tn-site-outline ul {
-  margin: 12px 0 0;
-  padding: 0;
-  list-style: none;
+.tn-site-outline .note-outline__list::-webkit-scrollbar {
+  width: 9px;
 }
-.tn-site-outline li {
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr);
-  align-items: center;
-  margin: 0;
-  padding-inline-start: calc(var(--outline-indent) * 12px);
+.tn-site-outline .note-outline__list::-webkit-scrollbar-thumb {
+  background: var(--tn-c-divider-strong);
+  border: 2px solid transparent;
+  border-radius: 6px;
+  background-clip: padding-box;
 }
-.tn-site-outline-fold,
-.tn-site-outline-fold-spacer {
-  width: 16px;
-  height: 18px;
-}
-.tn-site-outline-fold {
-  display: inline-grid;
-  padding: 0;
-  place-items: center;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-}
-.tn-site-outline-fold svg {
-  width: 12px;
-  height: 12px;
-  transition: transform 0.12s;
-}
-.tn-site-outline-fold[aria-expanded='true'] svg {
-  transform: rotate(90deg);
-}
-.tn-site-outline a {
-  display: block;
-  padding: 4px 0;
-  color: inherit;
-  text-decoration: none;
-  line-height: 1.4;
-}
-.tn-site-outline a:hover {
-  color: var(--tn-c-brand);
+@media (scripting: none) and (width > 1100px) {
+  /* Keep the generated outline's anchors usable without hydration. */
+  .tn-site-body:has(.tn-site-outline) {
+    --site-outline-column: var(--note-outline-width);
+  }
+  .tn-site-outline .note-outline-frame[data-mode='rail'] {
+    position: static;
+    width: 100%;
+    padding-block: 16px;
+    pointer-events: auto;
+  }
+  .tn-site-outline .note-outline-frame .note-outline__rail,
+  .tn-site-outline .note-outline__header .ui-tooltip-host:not(.note-outline__title-group) {
+    display: none;
+  }
+  .tn-site-outline .note-outline {
+    display: flex !important;
+  }
+  .tn-site-outline .note-outline__fold {
+    visibility: hidden;
+  }
 }
 .tn-site-hero {
   display: flex;
@@ -453,58 +461,159 @@ html.tn-hide-note-index .tn-pager-index {
 .tn-search-mask {
   position: fixed;
   z-index: 100;
-  inset: 0;
-  display: grid;
-  place-items: start center;
-  padding-top: 12vh;
-  background: rgb(0 0 0 / 45%);
+  inset: var(--tn-search-viewport-top, 0px) 0 auto;
+  height: 100vh;
+  height: var(--tn-search-viewport-height, 100dvh);
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: clamp(12px, 9vh, 80px) 16px 16px;
+  background: rgb(0 0 0 / 27%);
 }
 .tn-search-dialog {
-  width: min(680px, calc(100vw - 32px));
-  max-height: 70vh;
-  overflow: auto;
-  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  width: min(620px, 100%);
+  max-height: min(100%, 660px);
+  overflow: hidden;
   border: 1px solid var(--tn-c-divider);
   border-radius: 14px;
-  background: var(--tn-c-bg-soft);
-  box-shadow: 0 18px 60px rgb(0 0 0 / 30%);
+  background: var(--tn-c-bg-elv);
+  box-shadow: var(--tn-shadow-2);
 }
-.tn-search-dialog input {
-  width: 100%;
-  padding: 12px 14px;
-  border: 1px solid var(--tn-c-divider);
-  border-radius: 8px;
-  background: var(--tn-c-bg);
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .tn-search-dialog {
+    background: color-mix(in srgb, var(--tn-c-bg-elv) 86%, transparent);
+    -webkit-backdrop-filter: blur(16px) saturate(115%);
+    backdrop-filter: blur(16px) saturate(115%);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .tn-search-dialog {
+    background: var(--tn-c-bg-elv);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+.tn-search-header {
+  flex: none;
+  padding: 6px 6px 0;
+}
+.tn-search-field {
+  display: flex;
+  min-width: 0;
+  min-height: 44px;
+  gap: 10px;
+  align-items: center;
+  padding-inline: 12px;
+  color: var(--tn-c-text-2);
+}
+.tn-search-field input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
   color: var(--tn-c-text);
   font: inherit;
+  font-size: 16px;
 }
-.tn-search-dialog ul {
+.tn-search-field input::placeholder {
+  color: var(--tn-c-text-2);
+  font-weight: 350;
+  opacity: 0.8;
+}
+.tn-search-retry:focus-visible {
+  outline: 2px solid var(--tn-c-brand);
+  outline-offset: 2px;
+}
+.tn-search-field svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.tn-search-results {
+  min-height: 0;
+  margin: 0;
+  padding: 0 6px 6px;
+  overflow: auto;
+  overscroll-behavior: contain;
   list-style: none;
-  padding: 0;
 }
-.tn-search-dialog a {
+.tn-search-status {
+  margin: 0;
+  padding: 8px 18px 12px;
+  color: var(--tn-c-text-2);
+  font-size: 13px;
+}
+.tn-search-retry {
+  padding: 2px 6px;
+  border: 0;
+  background: transparent;
+  color: var(--tn-c-link);
+  text-decoration: underline;
+  font: inherit;
+  cursor: pointer;
+}
+.tn-search-results a {
   display: grid;
-  gap: 4px;
-  padding: 10px;
+  gap: 3px;
+  padding: 9px 12px;
   border-radius: 8px;
   color: var(--tn-c-text);
   text-decoration: none;
 }
-.tn-search-dialog a:hover {
+.tn-search-results a:hover {
+  background: var(--tn-c-hover);
+}
+.tn-search-results a.is-selected {
   background: var(--tn-c-brand-soft);
 }
-.tn-search-dialog small {
+.tn-search-result-title {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 14px;
+}
+.tn-search-result-heading {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tn-search-result-number,
+.tn-search-result-label {
   color: var(--tn-c-text-2);
+  font-size: 12px;
+}
+.tn-search-result-number {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.tn-search-result-label {
+  margin-inline-start: 8px;
+  white-space: nowrap;
+}
+.tn-search-results small {
+  color: var(--tn-c-text-2);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.tn-search-results mark {
+  border-radius: 2px;
+  background: var(--tn-c-brand-soft);
+  color: var(--tn-c-brand-strong);
+  font-weight: 650;
 }
 @media (max-width: 1100px) {
-  .tn-site-body {
-    grid-template-columns: 240px minmax(0, 1fr);
-  }
   .tn-site-outline {
     display: none;
   }
 }
 @media (max-width: 760px) {
+  .tn-search-mask {
+    padding: 8px;
+  }
   .tn-site-header nav,
   .tn-site-sidebar {
     display: none;
@@ -517,12 +626,9 @@ html.tn-hide-note-index .tn-pager-index {
   }
 }
 
-/* Navigation layout preferences are applied after hydration. */
-.tn-site-body {
-  grid-template-columns: var(--sidebar-width, 272px) minmax(0, 1fr) 220px;
-}
 .sidebar-hidden .tn-site-body {
-  grid-template-columns: minmax(0, 1fr) 220px;
+  --site-sidebar-column: 0px;
+  grid-template-columns: minmax(0, 1fr) var(--site-outline-column, 0px);
 }
 .sidebar-hidden .tn-site-sidebar {
   display: none;
@@ -532,13 +638,13 @@ html.tn-hide-note-index .tn-pager-index {
   padding-bottom: 12px;
 }
 .tn-sidebar-filter {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
   margin-bottom: 8px;
 }
-.tn-sidebar-tools button,
-.tn-search-close {
+.tn-sidebar-tools button {
   border: 1px solid var(--tn-c-divider);
   border-radius: 6px;
   background: var(--tn-c-bg);
@@ -546,7 +652,7 @@ html.tn-hide-note-index .tn-pager-index {
   padding: 5px 8px;
   cursor: pointer;
   /*
-   * Labels must not shrink: the filter row holds the field plus the icon buttons,
+   * Labels must not shrink: the filter row holds the field plus its controls,
    * and a squeezed button would wrap "清空" onto two lines. Only the input gives.
    */
   flex: none;
@@ -556,10 +662,10 @@ html.tn-hide-note-index .tn-pager-index {
   opacity: 0.5;
   cursor: default;
 }
-/*
- * The fold-all toggle sits inside the filter row, so it drops the button chrome
- * and reads as part of the field instead of a second control parked beside it.
- */
+.tn-sidebar-more {
+  display: flex;
+  flex: none;
+}
 .tn-sidebar-tools .tn-sidebar-icon-button {
   display: inline-flex;
   flex: none;
@@ -572,12 +678,44 @@ html.tn-hide-note-index .tn-pager-index {
   background: transparent;
 }
 .tn-sidebar-tools .tn-sidebar-icon-button svg {
+  flex: none;
   width: 16px;
   height: 16px;
 }
-.tn-sidebar-tools .tn-sidebar-icon-button:hover:not(:disabled) {
+.tn-sidebar-tools .tn-sidebar-icon-button:hover,
+.tn-sidebar-tools .tn-sidebar-icon-button[aria-expanded='true'],
+.tn-sidebar-more-menu button:hover:not(:disabled) {
   color: var(--tn-c-brand);
   background: var(--tn-c-hover);
+}
+.tn-sidebar-more-menu {
+  position: absolute;
+  z-index: 3;
+  top: calc(100% + 4px);
+  inset-inline-end: 0;
+  min-width: 154px;
+  max-width: 100%;
+  padding: 4px;
+  border: 1px solid var(--tn-c-divider);
+  border-radius: 8px;
+  background: var(--tn-c-bg);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 16%);
+}
+.tn-sidebar-more-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 36px;
+  border: 0;
+  color: var(--tn-c-text);
+  background: transparent;
+  text-align: start;
+}
+.tn-sidebar-more-separator {
+  margin: 3px 4px;
+  border: 0;
+  border-top: 1px solid var(--tn-nav-divider);
 }
 /*
  * The sidebar's own border is the control: one handle straddling it, sitting in the
@@ -605,6 +743,19 @@ html.tn-hide-note-index .tn-pager-index {
   background: var(--tn-c-bg);
   color: var(--tn-c-text-2);
   cursor: pointer;
+}
+/* Hide the collapse control at rest. The show control stays available
+ * when there's no directory to hover, as does the control on touch screens. */
+@media (hover: hover) {
+  .tn-site:not(.sidebar-hidden) .tn-sidebar-handle {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .tn-site:not(.sidebar-hidden) .tn-site-sidebar:hover + .tn-sidebar-handle,
+  .tn-site:not(.sidebar-hidden) .tn-sidebar-handle:is(:hover, :focus-visible) {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 .tn-sidebar-handle:hover {
   border-color: var(--tn-c-brand);
@@ -658,15 +809,7 @@ html.tn-hide-note-index .tn-pager-index {
 }
 .tn-sidebar-resizer:hover,
 .tn-sidebar-resizer:focus-visible {
-  background: var(--tn-c-brand-soft);
-}
-.tn-search-close {
-  display: block;
-  margin: 0 0 8px auto;
-}
-.tn-search-dialog a.is-selected {
-  background: var(--tn-c-brand-soft);
-  outline: 1px solid var(--tn-c-brand);
+  background: color-mix(in srgb, var(--tn-c-brand-soft) 70%, transparent);
 }
 .tn-site-sidebar-toggle:disabled {
   cursor: default;
@@ -693,7 +836,7 @@ html.tn-hide-note-index .tn-pager-index {
     max-height: 100dvh;
     width: min(340px, 88vw);
     z-index: 90;
-    border-right: 1px solid var(--tn-c-divider);
+    border-right: 1px solid var(--tn-nav-divider);
     background: var(--tn-c-bg);
     padding: 16px 12px;
   }
@@ -874,7 +1017,7 @@ html.tn-hide-note-index .tn-pager-index {
 .tn-heading-toggle {
   position: absolute;
   right: 100%;
-  top: 0;
+  top: var(--tn-layout-heading-top, 0px);
   font: inherit;
   height: 1lh;
   opacity: 0;

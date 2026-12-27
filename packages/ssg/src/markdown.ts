@@ -15,7 +15,7 @@ import { parseImageAttrs, type ImageAlign } from '@tnotesjs/ui/image-markdown'
 import { parseFootprintsDatetime, parseFootprintsSource } from '@tnotesjs/ui/footprints-parse'
 import { normalizeMindmapMarkdown, parseMindmapFence } from '@tnotesjs/ui/mindmap-parse'
 import { emptySwiperMarkup } from '@tnotesjs/ui/swiper'
-import { useLineBreaks } from '@tnotesjs/ui/line-breaks'
+import { useLineBreaks, VISUAL_BLOCK_ATTR } from '@tnotesjs/ui/line-breaks'
 import { alertIcon, ALERT_LABELS, isAlertType } from '@tnotesjs/ui/alerts'
 import GithubSlugger from 'github-slugger'
 import matter from 'gray-matter'
@@ -125,6 +125,10 @@ export function extractMarkdownLinks(raw: string): string[] {
 
 /* ------------------------------ containers ------------------------------ */
 
+/** Custom render rules own their root element, not markdown-it's renderer. */
+const visualBlockAttr = (token: { attrGet(name: string): string | null }) =>
+  token.attrGet(VISUAL_BLOCK_ATTR) === null ? '' : ` ${VISUAL_BLOCK_ATTR}=""`
+
 function configureContainers(md: MarkdownIt) {
   for (const name of ['quote', 'tip', 'warning', 'danger', 'details']) {
     md.use(markdownItContainer, name, {
@@ -140,9 +144,10 @@ function configureContainers(md: MarkdownIt) {
           rawTitle || (isAlertType(name) ? ALERT_LABELS[name] : name.toUpperCase())
         )
         const icon = `<span class="tn-alert-icon">${alertIcon(name)}</span>`
+        const layout = visualBlockAttr(token)
         return name === 'details'
-          ? `<details class="tn-custom-block details"><summary><span class="tn-details-fold" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="m4 2 4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5" /></svg></span>${icon}<span class="tn-alert-label">${title}</span></summary>\n`
-          : `<div class="tn-custom-block ${name}"><p class="tn-custom-block-title">${icon}<span class="tn-alert-label">${title}</span></p>\n`
+          ? `<details class="tn-custom-block details"${layout}><summary><span class="tn-details-fold" aria-hidden="true"><svg viewBox="0 0 12 12"><path d="m4 2 4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5" /></svg></span>${icon}<span class="tn-alert-label">${title}</span></summary>\n`
+          : `<div class="tn-custom-block ${name}"${layout}><p class="tn-custom-block-title">${icon}<span class="tn-alert-label">${title}</span></p>\n`
       }
     })
   }
@@ -159,7 +164,7 @@ function configureContainers(md: MarkdownIt) {
         tokens[i].meta.tnCodeGroupIndex = itemIndex++
         items.push({ info: tokens[i].info })
       }
-      return `<CodeGroup :items="${bindJson(items)}">\n`
+      return `<CodeGroup :items="${bindJson(items)}"${visualBlockAttr(tokens[index])}>\n`
     }
   })
 }
@@ -169,6 +174,10 @@ function configureContainers(md: MarkdownIt) {
  * `code-group` 仍走自己的容器规则。
  */
 function installPlainNestedContainers(md: MarkdownIt): void {
+  md.renderer.rules.tn_container_source = (tokens, index) => {
+    const token = tokens[index]
+    return renderContainerSource(token.content, visualBlockAttr(token))
+  }
   md.block.ruler.before(
     'container_quote',
     'tn_plain_nested_container',
@@ -205,9 +214,8 @@ function installPlainNestedContainers(md: MarkdownIt): void {
         break
       }
       const to = closed ? nextLine + 1 : endLine
-      const token = state.push('html_block', '', 0)
-      const raw = state.getLines(startLine, to, 0, false).replace(/\n$/, '')
-      token.content = `<pre class="tn-container-source">${escapeHtml(raw)}</pre>\n`
+      const token = state.push('tn_container_source', 'pre', 0)
+      token.content = state.getLines(startLine, to, 0, false).replace(/\n$/, '')
       token.map = [startLine, to]
       state.line = to
       return true
@@ -245,6 +253,10 @@ function fenceSourceText(token: { markup: string; info: string; content: string 
   return `${mark}${info ? ` ${info}` : ''}\n${body}${mark}`
 }
 
+function renderContainerSource(source: string, layout: string): string {
+  return `<pre class="tn-container-source"${layout}>${escapeHtml(source)}</pre>\n`
+}
+
 /** 容器内的 mermaid / mindmap 不挂特殊块，把围栏原文露出来。 */
 function configureContainerFenceSource(md: MarkdownIt): void {
   const fence = md.renderer.rules.fence!.bind(md.renderer.rules)
@@ -252,7 +264,7 @@ function configureContainerFenceSource(md: MarkdownIt): void {
     const token = tokens[index]
     const lang = token.info.trim().split(/\s+/)[0] ?? ''
     if (token.meta?.tnInsideContainer && SPECIAL_FENCE.test(lang)) {
-      return `<pre class="tn-container-source">${escapeHtml(fenceSourceText(token))}</pre>\n`
+      return renderContainerSource(fenceSourceText(token), visualBlockAttr(token))
     }
     return fence(tokens, index, options, env, self)
   }
@@ -268,7 +280,12 @@ export function fillEmptySwipers(html: string): string {
   let prev = ''
   while (next !== prev) {
     prev = next
-    next = next.replace(pattern, () => emptySwiperMarkup())
+    next = next.replace(pattern, (match) => {
+      const empty = emptySwiperMarkup()
+      return match.includes(` ${VISUAL_BLOCK_ATTR}=""`)
+        ? empty.replace('<div ', `<div ${VISUAL_BLOCK_ATTR}="" `)
+        : empty
+    })
   }
   return next.replaceAll(SWIPER_OPEN, '')
 }
@@ -341,7 +358,7 @@ function configureSwiperContainer(md: MarkdownIt, base: string) {
           return `<div class="swiper-slide${alignClass}" data-title="${escapeHtml(title)}"><img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}"${style}></div>`
         }
         const id = `tn-swiper-${++uid}`
-        return `${SWIPER_OPEN}\n<div class="tn-swiper" data-swiper-id="${id}">\n  <div class="tn-swiper-tabs"></div>\n  <div class="swiper-container">\n    <div class="swiper-wrapper">\n`
+        return `${SWIPER_OPEN}\n<div class="tn-swiper" data-swiper-id="${id}"${visualBlockAttr(tokens[index])}>\n  <div class="tn-swiper-tabs"></div>\n  <div class="swiper-container">\n    <div class="swiper-wrapper">\n`
       }
       const previous = stack.pop()
       md.renderer.rules.image = previous?.image
@@ -469,13 +486,10 @@ function configureFootprintsContainer(md: MarkdownIt, base: string) {
         `data-images="${escapeHtml(encodeURIComponent(JSON.stringify(images)))}"`,
         `data-other-info="${escapeHtml(encodeURIComponent(JSON.stringify(payload.otherInfo)))}"`
       ].join(' ')
-      const openTag = `<div ${island}><Footprints :times="${bindJson(payload.times)}" :paragraphs="${bindJson(payload.paragraphs)}" :images="${bindJson(images)}" :other-info="${bindJson(payload.otherInfo)}">`
+      const openTag = `<div ${island}${visualBlockAttr(tokens[index])}><Footprints :times="${bindJson(payload.times)}" :paragraphs="${bindJson(payload.paragraphs)}" :images="${bindJson(images)}" :other-info="${bindJson(payload.otherInfo)}">`
       if (!images.length) return `${openTag}</Footprints></div>\n`
       const imageSlot = images
-        .map(
-          (src, i) =>
-            `<img src="${escapeHtml(src)}" @click="openModal(${i})" />`
-        )
+        .map((src, i) => `<img src="${escapeHtml(src)}" @click="openModal(${i})" />`)
         .join('\n')
       return `${openTag}\n<template #image-list="{ openModal }">\n${imageSlot}\n</template>\n</Footprints></div>\n`
     }
@@ -488,7 +502,7 @@ function configureCodeBlocks(md: MarkdownIt, lineNumbers: boolean) {
   md.renderer.rules.fence = (tokens, index) => {
     const token = tokens[index]
     const highlighted = highlightCodeSync(token.content, token.info)
-    const block = `<div data-tn-code="${escapeHtml(encodeURIComponent(token.content))}"><CodeBlock :code="${bindJson(token.content)}" :info="${bindJson(token.info)}" :line-numbers="${lineNumbers}" :highlighted-html="${bindJson(highlighted)}" /></div>`
+    const block = `<div data-tn-code="${escapeHtml(encodeURIComponent(token.content))}"${visualBlockAttr(token)}><CodeBlock :code="${bindJson(token.content)}" :info="${bindJson(token.info)}" :line-numbers="${lineNumbers}" :highlighted-html="${bindJson(highlighted)}" /></div>`
     const groupIndex = token.meta?.tnCodeGroupIndex
     if (groupIndex === undefined) return `${block}\n`
     // SSR must emit the initial tab state: without it every panel paints
@@ -524,7 +538,7 @@ function configureMermaidFence(md: MarkdownIt) {
       ]
         .filter(Boolean)
         .join(' ')
-      return `<div ${island}><Mermaid id="${id}" graph="${graph}"${centerAttr} /></div>`
+      return `<div ${island}${visualBlockAttr(token)}><Mermaid id="${id}" graph="${graph}"${centerAttr} /></div>`
     }
     if (token.info.trim() === 'mmd') {
       tokens[index].info = 'mermaid'
@@ -566,7 +580,7 @@ function configureMindmapFence(md: MarkdownIt) {
     ]
       .filter(Boolean)
       .join(' ')
-    return `<div ${island}><Mindmap ${props}></Mindmap></div>\n`
+    return `<div ${island}${visualBlockAttr(token)}><Mindmap ${props}></Mindmap></div>\n`
   }
 }
 
@@ -925,9 +939,10 @@ export async function createMarkdownCompiler(
   configureMermaidFence(md)
   configureMindmapFence(md)
   configureContainerFenceSource(md)
-  // Before heading sections: their wrapper divs carry no source map.
-  useLineBreaks(md, config.markdown.lineBreaks)
-  configureHeadingSections(md)
+  const visual = config.markdown.lineBreaks === 'visual'
+  if (visual) useLineBreaks(md, 'visual', { headingSections: true })
+  else configureHeadingSections(md)
+  const proseClass = visual ? 'tn-prose tn-prose-visual' : 'tn-prose'
 
   return {
     async prepare(sources: string[]) {
@@ -957,7 +972,7 @@ export async function createMarkdownCompiler(
             // text, and a note may well contain `</script>`.
             `<script>export const __pageData = ${jsonScript(data)}; export default { name: ${JSON.stringify(data.relativePath)} }</script>`,
             ...scripts,
-            `<template><div class="tn-prose">${html}</div></template>`,
+            `<template><div class="${proseClass}">${html}</div></template>`,
             ...styles,
             ...customBlocks
           ].join('\n')

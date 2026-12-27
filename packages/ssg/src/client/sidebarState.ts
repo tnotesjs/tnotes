@@ -31,21 +31,16 @@ export function sidebarStorageKey(base: string): string {
   return `tnotes-sidebar:${STORAGE_VERSION}:${base}`
 }
 
-export function emptySidebarState(): SidebarSessionState {
-  return { collapsed: [], scrollTop: null }
-}
-
-export function readSidebarState(base: string): SidebarSessionState {
-  if (typeof window === 'undefined') return emptySidebarState()
+/** No stored choice is distinct from a saved empty set (all branches open). */
+export function readSidebarState(base: string): SidebarSessionState | null {
+  if (typeof window === 'undefined') return null
   try {
     const raw = window.sessionStorage.getItem(sidebarStorageKey(base))
-    if (!raw) return emptySidebarState()
+    if (!raw) return null
     const parsed = JSON.parse(raw) as Partial<SidebarSessionState> | null
-    if (!parsed || typeof parsed !== 'object') return emptySidebarState()
+    if (!Array.isArray(parsed?.collapsed)) return null
     return {
-      collapsed: Array.isArray(parsed.collapsed)
-        ? parsed.collapsed.filter((key): key is string => typeof key === 'string')
-        : [],
+      collapsed: parsed.collapsed.filter((key): key is string => typeof key === 'string'),
       // Out-of-domain values are treated as absent, not clamped: a negative
       // offset cannot come from a real scroll container, so it means the
       // payload is untrustworthy rather than that the reader sits at the top.
@@ -59,7 +54,7 @@ export function readSidebarState(base: string): SidebarSessionState {
   } catch {
     // Unavailable (private mode) or corrupt — the sidebar still works, it
     // just forgets. Never let persistence break navigation.
-    return emptySidebarState()
+    return null
   }
 }
 

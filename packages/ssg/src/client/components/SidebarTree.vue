@@ -57,7 +57,9 @@
           </span>
           <span class="tn-site-sidebar-text">{{ item.text }}</span>
         </a>
-        <span v-else class="tn-site-sidebar-heading" :title="item.text">{{ item.text }}</span>
+        <span v-else class="tn-site-sidebar-heading" :title="item.text">
+          <span class="tn-site-sidebar-text">{{ item.text }}</span>
+        </span>
       </div>
 
       <SidebarTree
@@ -118,7 +120,7 @@ const hasChildren = (item: SidebarItem) => Boolean(item.items?.length)
 const isActive = (item: SidebarItem) =>
   Boolean(item.link) && normalizeRoute(item.link!) === normalizeRoute(props.activeRoute)
 
-/** Row is truncated to two lines, so the full label stays reachable here. */
+/** Keep the full label available on hover even when the row is clipped. */
 const tooltip = (item: SidebarItem) => (item.index ? `${item.index}. ${item.text}` : item.text)
 
 const href = (link: string) => {

@@ -7,7 +7,7 @@
  * paintable with `currentColor`, so light and dark themes need no second asset,
  * and it keeps the icons out of the SSR asset-url path entirely.
  *
- * Provenance of each shape (all copied from local sources, no downloads):
+ * Sources for the reused shapes (all local):
  * - `sidebarCollapse` core  vitepress/assets/icons/icon__prev.svg
  *                     A left chevron. The sidebar toggle turns this one shape
  *                     with CSS rather than swapping assets, which is why desk's
@@ -18,8 +18,8 @@
  * - `foldAll`         core  vitepress/assets/icons/icon__fold.svg
  *                     Same path desk draws inline for its "折叠/展开全部" toggle
  *                     in NavigatorSidebar.vue.
- * - `noteIndex`       The sidebar's show/hide control for the 4-digit note
- *                     number. One glyph, toggled rather than swapped.
+ * - `noteIndex`       desk  src/renderer/src/components/formatIcons.ts (`heading-number`).
+ *                     The sidebar uses that glyph for show/hide note numbers.
  * - `outline`         desk  src/renderer/src/components/OutlineIcon.vue
  *                     Desk's 正文目录 toggle. Phones open the drawer with it, so
  *                     the two apps read the same way.
@@ -28,8 +28,7 @@
  * - `pageWidth`       desk  src/renderer/src/components/PageWidthIcon.vue
  *   `pageWidthWide`         The two states of Desk's 标准页宽 / 超宽显示 toggle.
  *                     Inward arrows are the standard column; outward arrows are wide.
- * - `search`          User-supplied magnifier (1024 viewBox, currentColor path only);
- *                     replaces the old `⌕` text glyph in the header.
+ * - `search`          A lightweight outline magnifier for site-wide search.
  * - `desk`            A pencil over a page. The article tool opens this note in
  *                     Desk for editing; the button is 32px, so a word does not fit.
  */
@@ -99,10 +98,30 @@ export const SITE_ICONS = {
     paths: ['M10 12H3m0 0 3-3m-3 3 3 3m8-3h7m0 0-3-3m3 3-3 3']
   },
   search: {
-    viewBox: '0 0 1024 1024',
-    mode: 'fill',
+    viewBox: '0 0 24 24',
+    mode: 'stroke',
+    strokeWidth: 1.75,
+    paths: ['M16.5 10.5a6 6 0 1 1-12 0 6 6 0 0 1 12 0zM14.75 14.75 19 19']
+  },
+  sun: {
+    viewBox: '0 0 24 24',
+    mode: 'stroke',
     paths: [
-      'M909.6 854.5L649.9 594.8C690.2 542.7 712 479 712 412c0-80.2-31.3-155.4-87.9-212.1S492.1 112 412 112s-155.5 31.3-212.1 87.9C143.2 256.5 112 331.8 112 412c0 80.1 31.3 155.5 87.9 212.1C256.5 680.8 331.8 712 412 712c67 0 130.6-21.8 182.7-62l259.7 259.6a8.2 8.2 0 0 0 11.6 0l43.6-43.5a8.2 8.2 0 0 0 0-11.6M570.4 570.4C528 612.7 471.8 636 412 636s-116-23.3-158.4-65.6C211.3 528 188 471.8 188 412s23.3-116.1 65.6-158.4C296 211.3 352.2 188 412 188s116.1 23.2 158.4 65.6S636 352.2 636 412s-23.3 116.1-65.6 158.4'
+      'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z',
+      'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5'
+    ]
+  },
+  moon: {
+    viewBox: '0 0 24 24',
+    mode: 'stroke',
+    paths: ['M21 13.5A9 9 0 0 1 10.5 3 9 9 0 1 0 21 13.5z']
+  },
+  monitor: {
+    viewBox: '0 0 24 24',
+    mode: 'stroke',
+    paths: [
+      'M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z',
+      'M12 17v4m-4 0h8'
     ]
   },
   desk: {

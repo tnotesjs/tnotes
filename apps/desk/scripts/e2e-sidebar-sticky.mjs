@@ -1,18 +1,34 @@
 // 第二列头部在滚动时固定：顶部视图切换栏、笔记目录视图的「目录」栏。
 //
-// 覆盖：长目录滚动时头部可见可点、侧栏宽度变化、目录项可完整滚动访问。
-// （「变更」已移到独立的 Git 视图，见 e2e-navigator-views.mjs。）
+// 覆盖：长目录吸顶与滚动，以及目录、Git 共用的原生菜单。
 //
 // Run: node apps/desk/scripts/e2e-sidebar-sticky.mjs
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { createFixture, createRecorder, launchDesk, trackPageErrors, waitFor } from './e2e-lib.mjs'
 
 const rec = createRecorder()
-const fixture = createFixture('sidebar-sticky', {
-  notes: Array.from({ length: 40 }, (_, index) => {
-    const n = String(index + 1).padStart(4, '0')
-    return { index: n, title: `笔记${n}`, body: `# 笔记${n}\n\n正文${n}\n` }
-  })
+const notes = Array.from({ length: 40 }, (_, index) => {
+  const n = String(index + 1).padStart(4, '0')
+  return { index: n, title: `笔记${n}`, body: `# 笔记${n}\n\n正文${n}\n` }
 })
+const fixture = createFixture('sidebar-sticky', { notes })
+fixture.writeProfileConfig({ confirmBeforeCommit: true })
+writeFileSync(
+  join(fixture.kb, 'TOC.md'),
+  [
+    '- 甲组',
+    '  - [ ] 0001. 笔记0001',
+    '  - 甲组内层',
+    '    - [ ] 0002. 笔记0002',
+    '- 乙组',
+    '  - [ ] 0003. 笔记0003',
+    ...notes.slice(3).map(({ index, title }) => `- [ ] ${index}. ${title}`),
+    ''
+  ].join('\n')
+)
 
 const app = await launchDesk(fixture)
 const page = await app.firstWindow()
@@ -77,7 +93,50 @@ const scrollBody = async (px) => {
   await new Promise((resolve) => setTimeout(resolve, 200))
 }
 
+// Real popups prove system ownership and dismissal. For action assertions, select through
+// the same Electron MenuItem callback without depending on OS menu coordinates.
+const openNativeMenu = async (trigger, { native = false, choice = null } = {}) => {
+  await app.evaluate(
+    (_, request) => {
+      globalThis.__sectionMenuProbe = { ...request, items: null, shown: false, closed: false }
+    },
+    { native, choice }
+  )
+  await trigger.click()
+  assert.ok(await waitFor(() => app.evaluate(() => globalThis.__sectionMenuProbe.items), 5000))
+  await trigger.and(page.locator('[aria-expanded="false"]')).waitFor()
+  const probe = await app.evaluate(() => globalThis.__sectionMenuProbe)
+  if (native) {
+    assert.ok(probe.shown && probe.closed, 'Electron must emit native show and close events')
+    assert.equal(await page.locator('.section-menu').count(), 0)
+  }
+  return probe.items.map(({ label, enabled }) => [label, enabled])
+}
+
 try {
+  await app.evaluate(({ Menu }) => {
+    const popup = Menu.prototype.popup
+    Menu.prototype.popup = function (options) {
+      if (!this.getMenuItemById('toc-refresh') && !this.getMenuItemById('git-refresh')) {
+        return popup.call(this, options)
+      }
+      const probe = globalThis.__sectionMenuProbe
+      probe.items = this.items.map(({ label, enabled }) => ({ label, enabled }))
+      if (probe.native) {
+        this.once('menu-will-show', () => {
+          probe.shown = true
+          setTimeout(() => this.closePopup(options.window), 60)
+        })
+        this.once('menu-will-close', () => {
+          probe.closed = true
+        })
+        return popup.call(this, options)
+      }
+      const item = probe.choice ? this.getMenuItemById(probe.choice) : null
+      if (item?.enabled) item.click()
+      options.callback?.()
+    }
+  })
   await page.waitForSelector('.kb-sidebar, aside', { timeout: 20000 })
   await waitFor(
     async () => (await page.getByText(fixture.kbName, { exact: true }).count()) > 0,
@@ -105,9 +164,9 @@ try {
   )
 
   // 吸顶的「目录」栏按钮仍可点击
-  const collapseAll = page.locator('.toc-heading button[aria-label="目录操作"]').first()
+  const tocMenu = page.getByRole('button', { name: '目录操作' })
   const clickable = await waitFor(
-    async () => (await collapseAll.isEnabled()) && (await collapseAll.isVisible()),
+    async () => (await tocMenu.isEnabled()) && (await tocMenu.isVisible()),
     5000
   )
   rec.record(
@@ -128,12 +187,12 @@ try {
 
   rec.record('吸顶后目录栏操作按钮仍可点', Boolean(clickable))
   if (clickable) {
-    await collapseAll.click()
-    rec.record(
-      '点目录操作按钮弹出菜单',
-      Boolean(await waitFor(async () => (await page.locator('.section-menu').count()) > 0, 3000))
-    )
-    await page.keyboard.press('Escape')
+    assert.deepEqual(await openNativeMenu(tocMenu, { native: true }), [
+      ['手动刷新', true],
+      ['隐藏编号', true],
+      ['展开全部', true]
+    ])
+    rec.record('吸顶的目录菜单使用原生弹出和关闭', true)
   }
 
   // 只有一个滚动容器（无嵌套滚动条）
@@ -188,6 +247,66 @@ try {
     Boolean(narrow?.inViewport && narrow?.stuckToTop === false ? true : narrow?.inViewport),
     JSON.stringify(narrow)
   )
+
+  const noteIndex = page.locator('.toc-list .note-index').first()
+  await noteIndex.waitFor({ state: 'attached' })
+  await openNativeMenu(tocMenu, { choice: 'toc-refresh' })
+  await openNativeMenu(tocMenu, { choice: 'toc-toggle-numbering' })
+  await noteIndex.waitFor({ state: 'detached' })
+  assert.equal(await page.evaluate(() => localStorage.getItem('tnotes-desk-show-note-index')), '0')
+
+  const disclosure = (group) =>
+    page
+      .locator('.toc-list .toc-row', {
+        has: page.getByRole('button', { name: group, exact: true })
+      })
+      .locator('.disclosure')
+  const expandedBranches = page.locator('.toc-list .disclosure[aria-expanded="true"]')
+  assert.deepEqual(await openNativeMenu(tocMenu, { choice: 'toc-toggle-all' }), [
+    ['手动刷新', true],
+    ['显示编号', true],
+    ['展开全部', true]
+  ])
+  assert.equal(await expandedBranches.count(), 3)
+  await disclosure('甲组').click()
+  assert.equal((await openNativeMenu(tocMenu, { choice: 'toc-toggle-all' }))[2][0], '折叠全部')
+  assert.equal(await expandedBranches.count(), 0)
+  await disclosure('乙组').click()
+  rec.record('目录菜单切换编号；部分展开时全折，全部折叠时全展开', true)
+
+  await page.locator('.view-tab[data-view="git"]').click()
+  const gitMenu = page.getByRole('button', { name: '变更操作' })
+  assert.deepEqual(await openNativeMenu(gitMenu, { native: true }), [
+    ['刷新 Git 状态', true],
+    ['拉取远端更新', false],
+    ['提交并推送', false]
+  ])
+  const uninitialized = page.getByText('当前目录不是 Git 仓库', { exact: true })
+  await uninitialized.waitFor()
+  execFileSync('git', ['init', '-q', fixture.kb], { stdio: 'ignore' })
+  await openNativeMenu(gitMenu, { choice: 'git-refresh' })
+  await uninitialized.waitFor({ state: 'hidden' })
+  assert.deepEqual(await openNativeMenu(gitMenu, { choice: 'git-publish' }), [
+    ['刷新 Git 状态', true],
+    ['拉取远端更新', true],
+    ['提交并推送', true]
+  ])
+  const publishDialog = page.locator('.git-dialog', { hasText: '提交前确认' })
+  await publishDialog.getByRole('button', { name: '取消', exact: true }).click()
+  rec.record('Git 原生菜单保留禁用条件、刷新和提交确认', true)
+
+  await page.locator('.view-tab[data-view="toc"]').click()
+  await page.reload()
+  await tocMenu.waitFor()
+  await disclosure('乙组').and(page.locator('[aria-expanded="true"]')).waitFor()
+  assert.equal(await disclosure('甲组').getAttribute('aria-expanded'), 'false')
+  assert.equal(await noteIndex.count(), 0)
+  assert.equal(
+    (await openNativeMenu(tocMenu, { choice: 'toc-toggle-numbering' }))[1][0],
+    '显示编号'
+  )
+  await noteIndex.waitFor({ state: 'attached' })
+  rec.record('刷新后按知识库恢复目录折叠状态和本地编号偏好', true)
 
   rec.record('无未捕获页面异常', pageErrors.length === 0, pageErrors.join(' | ').slice(0, 200))
 } catch (error) {
